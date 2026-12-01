@@ -40,6 +40,7 @@ dependencies:
   cloud_firestore: ^6.10.0
   camera: ^0.12.1
   image: ^4.5.4
+  flutter_nfc_kit: ^3.7.0
 
 dev_dependencies:
   flutter_test:

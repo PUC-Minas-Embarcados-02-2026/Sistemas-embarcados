@@ -1,12 +1,14 @@
+import 'dart:async';
 import 'dart:math' as math;
-import 'dart:typed_data';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../componentes/botao_sair.dart';
 import '../servicos/autenticacao_service.dart';
+import '../servicos/service_nfc.dart';
 import 'tela_autorizacao_nfc.dart';
 import 'tela_camera.dart';
 import 'tela_validacao_facial.dart';
@@ -42,6 +44,10 @@ class _TelaMeuCadastroState extends State<TelaMeuCadastro>
   late final Animation<double> _giroCurva;
   bool _ocupado = false;
   bool _virado = false;
+  final _nfcService = NfcService();
+  bool _lendoNfc = false;
+  String? _resultadoNfc;
+  String? _erroNfc;
 
   @override
   void initState() {
@@ -129,6 +135,83 @@ class _TelaMeuCadastroState extends State<TelaMeuCadastro>
       return false;
     } finally {
       if (mounted) setState(() => _ocupado = false);
+    }
+  }
+
+  Future<void> _lerCartaoNfc() async {
+    if (_lendoNfc) return;
+    setState(() {
+      _lendoNfc = true;
+      _resultadoNfc = null;
+      _erroNfc = null;
+    });
+
+    try {
+      final cartao = await _nfcService.readCard();
+      if (!mounted) return;
+      setState(() {
+        _resultadoNfc = "UID: ${cartao['id']}\nTipo: ${cartao['type']}";
+      });
+    } on NfcReadException catch (erro) {
+      if (mounted) setState(() => _erroNfc = erro.message);
+    } catch (_) {
+      if (mounted) {
+        setState(() => _erroNfc = 'Falha na leitura NFC. Tente novamente.');
+      }
+    } finally {
+      if (mounted) setState(() => _lendoNfc = false);
+    }
+  }
+
+  Future<void> _usarCelularNaCatraca() async {
+    if (_ocupado || _lendoNfc) return;
+    setState(() => _ocupado = true);
+    var cartaoAtivo = false;
+    try {
+      final cadastro = await _documento
+          .get(const GetOptions(source: Source.server))
+          .timeout(const Duration(seconds: 10));
+      if (!mounted) return;
+      final dados = cadastro.data();
+      if (dados?['nfcAutorizado'] != true ||
+          dados?['cadastroConcluido'] != true ||
+          dados?['facialStatus'] != 'pronto' ||
+          cadastro.metadata.hasPendingWrites) {
+        _aviso('Ative o NFC no cadastro e confirme que ele já está aprovado.');
+        return;
+      }
+
+      final aleatorio = math.Random.secure();
+      final passe = List.generate(
+        16,
+        (_) => aleatorio.nextInt(256).toRadixString(16).padLeft(2, '0'),
+      ).join();
+      await FirebaseFirestore.instance
+          .collection('passesNfc')
+          .doc(widget.usuario.uid)
+          .set({'passe': passe, 'emitidoEm': FieldValue.serverTimestamp()})
+          .timeout(const Duration(seconds: 10));
+      if (!mounted) return;
+      await _nfcService.iniciarCartao(passe);
+      cartaoAtivo = true;
+      if (mounted) {
+        await showDialog<void>(
+          context: context,
+          builder: (_) => const _JanelaCartaoNfc(),
+        );
+      }
+    } on PlatformException catch (erro) {
+      if (mounted) _aviso(erro.message ?? 'Não foi possível preparar o NFC.');
+    } catch (_) {
+      if (mounted) {
+        _aviso('Não foi possível verificar o cadastro. Tente novamente.');
+      }
+    } finally {
+      try {
+        if (cartaoAtivo) await _nfcService.encerrarCartao();
+      } finally {
+        if (mounted) setState(() => _ocupado = false);
+      }
     }
   }
 
@@ -452,7 +535,7 @@ class _TelaMeuCadastroState extends State<TelaMeuCadastro>
               ),
               const SizedBox(width: 8),
               Text(
-                'Aproxime o celular do leitor',
+                'Acesso na catraca em breve',
                 style: GoogleFonts.inter(fontSize: 12, color: Colors.white70),
               ),
             ],
@@ -642,6 +725,67 @@ class _TelaMeuCadastroState extends State<TelaMeuCadastro>
                             child: const Text('Desativar acesso por NFC'),
                           ),
                         ),
+                      if (NfcService.isSupportedPlatform) ...[
+                        if (autorizado && pronto) ...[
+                          const SizedBox(height: 12),
+                          SizedBox(
+                            width: double.infinity,
+                            height: 52,
+                            child: FilledButton.icon(
+                              onPressed: _ocupado || _lendoNfc
+                                  ? null
+                                  : _usarCelularNaCatraca,
+                              icon: const Icon(Icons.nfc),
+                              label: const Text('Usar celular na catraca'),
+                            ),
+                          ),
+                        ],
+                        const SizedBox(height: 12),
+                        SizedBox(
+                          width: double.infinity,
+                          height: 52,
+                          child: OutlinedButton.icon(
+                            onPressed: _lendoNfc || _ocupado
+                                ? null
+                                : _lerCartaoNfc,
+                            icon: _lendoNfc
+                                ? const SizedBox.square(
+                                    dimension: 18,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                    ),
+                                  )
+                                : const Icon(Icons.contactless_outlined),
+                            label: const Text('Ler cartão NFC'),
+                          ),
+                        ),
+                        if (_lendoNfc) ...[
+                          const SizedBox(height: 8),
+                          Semantics(
+                            liveRegion: true,
+                            child: const Text(
+                              'Aproxime o cartão da parte de trás do celular.',
+                            ),
+                          ),
+                        ] else if (_erroNfc case final erro?) ...[
+                          const SizedBox(height: 8),
+                          Semantics(
+                            liveRegion: true,
+                            child: Text(
+                              erro,
+                              style: TextStyle(
+                                color: Theme.of(context).colorScheme.error,
+                              ),
+                            ),
+                          ),
+                        ] else if (_resultadoNfc case final resultado?) ...[
+                          const SizedBox(height: 8),
+                          Semantics(
+                            liveRegion: true,
+                            child: SelectableText(resultado),
+                          ),
+                        ],
+                      ],
                       const SizedBox(height: 8),
                       SizedBox(
                         width: double.infinity,
@@ -664,6 +808,49 @@ class _TelaMeuCadastroState extends State<TelaMeuCadastro>
       },
     );
   }
+}
+
+class _JanelaCartaoNfc extends StatefulWidget {
+  const _JanelaCartaoNfc();
+
+  @override
+  State<_JanelaCartaoNfc> createState() => _JanelaCartaoNfcState();
+}
+
+class _JanelaCartaoNfcState extends State<_JanelaCartaoNfc> {
+  late final Timer _prazo;
+
+  @override
+  void initState() {
+    super.initState();
+    _prazo = Timer(const Duration(seconds: 25), () {
+      if (ModalRoute.of(context)?.isCurrent == true) {
+        Navigator.of(context).pop();
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _prazo.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    icon: const Icon(Icons.nfc),
+    title: const Text('Aproxime o celular'),
+    content: const Text(
+      'Encoste a parte de trás do celular no leitor e confira a resposta na catraca. '
+      'O cartão fica disponível por até 25 segundos.',
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.of(context).pop(),
+        child: const Text('Fechar'),
+      ),
+    ],
+  );
 }
 
 /// Vira o cartão em torno do eixo vertical (efeito de flip 3D).

@@ -135,3 +135,26 @@ test('escolha de NFC rejeita valor inválido, campos extras e outra conta', asyn
   await assertFails(updateDoc(ref, { nfcAutorizado: true, nfcDecididoEm: serverTimestamp(), facialStatus: 'pronto' }));
   await assertFails(updateDoc(doc(banco('bob'), 'usuarios/alice'), { nfcAutorizado: true, nfcDecididoEm: serverTimestamp() }));
 });
+
+test('passe NFC exige cadastro aprovado, consentimento e um código válido do próprio usuário', async () => {
+  const ref = doc(banco(), 'passesNfc/alice');
+  const passe = { passe: 'ab'.repeat(16), emitidoEm: serverTimestamp() };
+  const usuario = doc(banco(), 'usuarios/alice');
+  await setDoc(usuario, { ...cadastro(), nfcAutorizado: true, nfcDecididoEm: serverTimestamp() });
+  await assertFails(setDoc(ref, passe));
+
+  await env.withSecurityRulesDisabled(async (context) => {
+    await updateDoc(doc(context.firestore(), 'usuarios/alice'), {
+      cadastroConcluido: true, facialStatus: 'pronto',
+    });
+  });
+  await assertFails(setDoc(ref, { ...passe, passe: 'curto' }));
+  await assertFails(setDoc(ref, { ...passe, emitidoEm: new Date(0) }));
+  await assertFails(setDoc(doc(banco('bob'), 'passesNfc/alice'), passe));
+  await assertSucceeds(setDoc(ref, passe));
+  await assertSucceeds(setDoc(ref, { ...passe, passe: 'cd'.repeat(16) }));
+  await assertFails(getDoc(ref));
+  await assertFails(deleteDoc(ref));
+  await updateDoc(usuario, { nfcAutorizado: false, nfcDecididoEm: serverTimestamp() });
+  await assertFails(setDoc(ref, passe));
+});

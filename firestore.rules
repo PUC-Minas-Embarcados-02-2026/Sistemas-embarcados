@@ -5,6 +5,12 @@ service cloud.firestore {
       return request.auth != null && request.auth.uid == uid;
     }
 
+    function escolhaNfc(d) {
+      return d.keys().hasAll(['nfcAutorizado', 'nfcDecididoEm'])
+        && d.nfcAutorizado is bool
+        && d.nfcDecididoEm == request.time;
+    }
+
     // O aplicativo apenas envia uma foto pendente. O Firebase Admin usado
     // pelo serviço Python é responsável pelo resultado do reconhecimento.
     function cadastroPendente(uid) {
@@ -39,9 +45,15 @@ service cloud.firestore {
         && request.resource.data.keys().hasOnly([
           'uid', 'email', 'nome', 'consentimento', 'cadastroConcluido',
           'fotoVersao', 'facialStatus', 'facialMensagem', 'atualizadoEm',
-          'fotoRosto', 'fotoTamanhoBytes', 'fotoSalvaEm', 'criadoEm'
+          'fotoRosto', 'fotoTamanhoBytes', 'fotoSalvaEm', 'criadoEm',
+          'nfcAutorizado', 'nfcDecididoEm'
         ])
+        && (!request.resource.data.keys().hasAny(['nfcAutorizado', 'nfcDecididoEm'])
+          || escolhaNfc(request.resource.data))
         && request.resource.data.criadoEm == request.time;
+      allow update: if dono(uid) && escolhaNfc(request.resource.data)
+        && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['nfcAutorizado', 'nfcDecididoEm']);
       // Edição só do nome: não mexe na foto nem no resultado do reconhecimento.
       allow update: if dono(uid)
         && request.resource.data.diff(resource.data).affectedKeys()
@@ -63,6 +75,21 @@ service cloud.firestore {
         && request.resource.data.criadoEm == resource.data.criadoEm
         && request.resource.data.fotoVersao != resource.data.fotoVersao;
       allow list, delete: if false;
+    }
+
+    match /passesNfc/{uid} {
+      function podeEmitir() {
+        let usuario = get(/databases/$(database)/documents/usuarios/$(uid)).data;
+        let passe = request.resource.data;
+        return usuario.nfcAutorizado == true
+          && usuario.cadastroConcluido == true
+          && usuario.facialStatus == 'pronto'
+          && passe.keys().hasOnly(['passe', 'emitidoEm'])
+          && passe.passe is string && passe.passe.matches('^[0-9a-f]{32}$')
+          && passe.emitidoEm == request.time;
+      }
+      allow create, update: if dono(uid) && podeEmitir();
+      allow read, delete: if false;
     }
 
     // Inclui a antiga coleção 'usuario' e os registros de acesso.

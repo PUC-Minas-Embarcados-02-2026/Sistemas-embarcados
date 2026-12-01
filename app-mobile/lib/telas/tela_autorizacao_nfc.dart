@@ -14,13 +14,13 @@ class TelaAutorizacaoNfc extends StatelessWidget {
   static const List<({IconData icone, String texto})> _pontos = [
     (
       icone: Icons.contactless_outlined,
-      texto: 'Você aproxima o celular do leitor da catraca, como se fosse '
+      texto:
+          'Você aproxima o celular do leitor da catraca, como se fosse '
           'um cartão.',
     ),
     (
       icone: Icons.privacy_tip_outlined,
-      texto: 'Apenas um identificador do seu cadastro será usado. Sua foto '
-          'e seu e-mail não são enviados ao leitor.',
+      texto: 'O celular apresenta uma autorização temporária ao leitor.',
     ),
     (
       icone: Icons.tune,
@@ -28,7 +28,7 @@ class TelaAutorizacaoNfc extends StatelessWidget {
     ),
     (
       icone: Icons.android,
-      texto: 'Disponível em celulares Android com NFC.',
+      texto: 'Disponível em celulares Android com emulação de cartão NFC.',
     ),
   ];
 
@@ -109,8 +109,8 @@ class TelaAutorizacaoNfc extends StatelessWidget {
                             borderRadius: BorderRadius.circular(12),
                           ),
                           child: Text(
-                            'O uso do NFC na catraca será liberado em uma '
-                            'próxima versão. Sua escolha já fica registrada.',
+                            'Com o cadastro aprovado, toque em Usar celular '
+                            'na catraca na tela Meu cadastro.',
                             style: GoogleFonts.inter(
                               fontSize: 12,
                               color: _textoSecundario,

@@ -5,6 +5,10 @@ from queue import Queue, Empty
 from banco_facial import conectar, processar_documento
 from facial_real import MotorFacial
 
+# Cadastros de pessoas e de visitantes (feitos por funcionários) usam os mesmos
+# campos de foto e passam pelo mesmo processamento.
+COLECOES = ('usuarios', 'visitantes')
+
 
 def main():
     argumentos = argparse.ArgumentParser(description=__doc__)
@@ -12,12 +16,13 @@ def main():
     args = argumentos.parse_args()
     motor = MotorFacial()
     db = None
-    observador = None
+    observadores = []
     try:
         db = conectar()
         if args.uma_vez:
-            for documento in db.collection('usuarios').stream():
-                processar_documento(db, documento, motor)
+            for colecao in COLECOES:
+                for documento in db.collection(colecao).stream():
+                    processar_documento(db, documento, motor)
             return
         fila = Queue()
 
@@ -26,7 +31,7 @@ def main():
                 if alteracao.type.name != 'REMOVED':
                     fila.put(alteracao.document)
 
-        observador = db.collection('usuarios').on_snapshot(receber)
+        observadores = [db.collection(colecao).on_snapshot(receber) for colecao in COLECOES]
         print('Integração ativa. Cadastre uma foto no app. Ctrl+C para encerrar.')
         while True:
             try:
@@ -37,7 +42,7 @@ def main():
     except KeyboardInterrupt:
         print('\nIntegração encerrada.')
     finally:
-        if observador:
+        for observador in observadores:
             observador.unsubscribe()
         if db:
             db.close()

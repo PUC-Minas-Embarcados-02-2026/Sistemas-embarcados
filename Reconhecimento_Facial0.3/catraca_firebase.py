@@ -4,6 +4,8 @@ import os
 from threading import Lock
 import time
 
+from datetime import datetime, timezone
+
 import cv2
 
 from banco_facial import conectar, candidato, registrar_decisao
@@ -20,23 +22,27 @@ def main():
     if not 0 < args.limiar <= 1 or not 0 <= args.margem <= 2:
         parser.error('Limiar deve estar entre 0 e 1; margem entre 0 e 2.')
     motor = MotorFacial()
-    db = observador = cap = None
-    galeria = {}
+    db = cap = None
+    observadores = []
+    # Uma galeria por coleção: pessoas (usuarios) e visitantes com acesso facial.
+    galerias = {'usuarios': {}, 'visitantes': {}}
     trava = Lock()
     try:
         db = conectar()
 
-        def receber(documentos, alteracoes, horario):
-            novos = {}
-            for doc in documentos:
-                pessoa = candidato(doc.id, doc.to_dict(), motor.modelo_id)
-                if pessoa:
-                    novos[doc.id] = pessoa
-            with trava:
-                galeria.clear()
-                galeria.update(novos)
+        def observar(colecao):
+            def receber(documentos, alteracoes, horario):
+                novos = {}
+                for doc in documentos:
+                    pessoa = candidato(doc.id, doc.to_dict(), motor.modelo_id, colecao)
+                    if pessoa:
+                        novos[doc.id] = pessoa
+                with trava:
+                    galerias[colecao].clear()
+                    galerias[colecao].update(novos)
+            return receber
 
-        observador = db.collection('usuarios').on_snapshot(receber)
+        observadores = [db.collection(colecao).on_snapshot(observar(colecao)) for colecao in galerias]
         cap = cv2.VideoCapture(args.camera, cv2.CAP_DSHOW) if os.name == 'nt' else cv2.VideoCapture(args.camera)
         if not cap.isOpened():
             raise RuntimeError('Não foi possível abrir a webcam. Feche outros apps ou tente --camera 1.')
@@ -52,11 +58,14 @@ def main():
                 raise RuntimeError('A câmera parou de fornecer imagens.')
             cor = (0, 180, 255)
             with trava:
-                pessoas = list(galeria.values())
+                pessoas = [p for galeria in galerias.values() for p in galeria.values()]
+            # A validade de um visitante pode acabar sem o documento mudar.
+            agora_utc = datetime.now(timezone.utc)
+            pessoas = [p for p in pessoas if not p.get('expira') or p['expira'] > agora_utc]
             try:
                 rosto = motor.processar(frame)
                 usuario, nota = identificar(rosto.vetor, pessoas, args.limiar, args.margem)
-                identidade = usuario['id'] if usuario else None
+                identidade = f"{usuario['colecao']}/{usuario['id']}" if usuario else None
                 consecutivos = min(3, consecutivos + 1) if identidade and identidade == anterior else (1 if identidade else 0)
                 anterior = identidade
                 mensagem = 'Rosto nao cadastrado' if pessoas else 'Aguardando cadastros prontos no Firebase'
@@ -102,7 +111,7 @@ def main():
         if cap is not None:
             cap.release()
         cv2.destroyAllWindows()
-        if observador:
+        for observador in observadores:
             observador.unsubscribe()
         if db:
             db.close()

@@ -6,6 +6,8 @@ import 'package:google_fonts/google_fonts.dart';
 
 import '../servicos/autenticacao_service.dart';
 import '../componentes/botao_sair.dart';
+import '../componentes/seletor_perfil.dart';
+import '../modelos/perfil.dart';
 import 'tela_autorizacao_nfc.dart';
 import 'tela_camera.dart';
 import 'tela_meu_cadastro.dart';
@@ -22,6 +24,9 @@ class TelaCadastro extends StatefulWidget {
 
 class _TelaCadastroState extends State<TelaCadastro> {
   final TextEditingController _controladorNome = TextEditingController();
+
+  /// Aluno, professor ou funcionário (null = ainda não escolheu).
+  PerfilUsuario? _perfil;
 
   bool _consentimentoAutorizado = false;
   bool _salvando = false;
@@ -64,6 +69,7 @@ class _TelaCadastroState extends State<TelaCadastro> {
       setState(() {
         _criacaoConfirmada = documento.exists;
         _controladorNome.text = dados?['nome'] as String? ?? '';
+        _perfil = PerfilUsuario.deValor(dados?['perfil']);
         _consentimentoAutorizado = dados?['consentimento'] == true;
         final foto = dados?['fotoRosto'];
         _fotoRosto = foto is Blob ? foto.bytes : null;
@@ -131,6 +137,12 @@ class _TelaCadastroState extends State<TelaCadastro> {
 
     final nome = _controladorNome.text.trim();
     final foto = _fotoRosto;
+    final perfil = _perfil;
+
+    if (perfil == null) {
+      _mostrarAviso('Escolha seu perfil: aluno, professor ou funcionário.');
+      return;
+    }
 
     if (nome.isEmpty || nome.length > 200) {
       _mostrarAviso('Digite seu nome completo, com até 200 caracteres.');
@@ -200,6 +212,7 @@ class _TelaCadastroState extends State<TelaCadastro> {
 
       if (!_criacaoConfirmada) {
         dados['criadoEm'] = FieldValue.serverTimestamp();
+        dados['perfil'] = perfil.valor;
         dados['nfcAutorizado'] = _escolhaNfc ?? false;
         dados['nfcDecididoEm'] = FieldValue.serverTimestamp();
       }
@@ -312,12 +325,39 @@ class _TelaCadastroState extends State<TelaCadastro> {
                   ),
                   const SizedBox(height: 7),
                   Text(
-                    'Informe seu nome e capture uma foto do rosto.',
+                    'Escolha seu perfil, informe seu nome e capture uma '
+                    'foto do rosto.',
                     style: GoogleFonts.inter(
                       fontSize: 14,
                       color: _textoSecundario,
                     ),
                   ),
+                  const SizedBox(height: 18),
+                  Text(
+                    'Eu sou',
+                    style: GoogleFonts.inter(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w500,
+                      color: _textoPrincipal,
+                    ),
+                  ),
+                  const SizedBox(height: 7),
+                  SeletorPerfil(
+                    selecionado: _perfil,
+                    habilitado: !_salvando,
+                    aoEscolher: (perfil) => setState(() => _perfil = perfil),
+                  ),
+                  if (_perfil == PerfilUsuario.funcionario) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      'Funcionários podem cadastrar visitantes depois que o '
+                      'próprio cadastro estiver ativo.',
+                      style: GoogleFonts.inter(
+                        fontSize: 11,
+                        color: _textoSecundario,
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: 18),
                   Text(
                     'Nome completo',

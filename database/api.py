@@ -21,13 +21,15 @@ def verificar_rfid(uid):
                 nome=usuario["nome"],
                 metodo="rfid",
                 autorizado=True,
-                dispositivo_id=DISPOSITIVO_ID
+                dispositivo_id=DISPOSITIVO_ID,
+                perfil=usuario.get("perfil")
             )
 
             return jsonify({
                 "autorizado": True,
                 "usuarioId": usuario["id"],
                 "nome": usuario["nome"],
+                "perfil": usuario.get("perfil"),
                 "rfid": uid
             }), 200
 

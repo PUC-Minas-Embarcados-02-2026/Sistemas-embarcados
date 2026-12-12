@@ -1,4 +1,5 @@
 """Contrato Firebase comum ao processador de cadastro e à catraca."""
+from datetime import datetime, timezone
 from hashlib import sha256
 from pathlib import Path
 import os
@@ -78,7 +79,20 @@ def processar_documento(db, documento, motor):
     return True
 
 
-def candidato(documento_id, dados, modelo_id):
+def visitante_vigente(dados, agora=None):
+    """Visitante com acesso ativo (não revogado) e dentro da validade."""
+    valido_ate = dados.get('validoAte')
+    agora = agora or datetime.now(timezone.utc)
+    return (dados.get('ativo') is True and isinstance(valido_ate, datetime) and
+            valido_ate.tzinfo is not None and valido_ate > agora)
+
+
+def candidato(documento_id, dados, modelo_id, colecao='usuarios'):
+    # Visitantes (cadastrados por funcionários) entram pelo rosto só enquanto
+    # o acesso estiver ativo e dentro da validade.
+    if colecao == 'visitantes' and not (dados.get('metodo') == 'facial' and
+                                        visitante_vigente(dados)):
+        return None
     if not (dados.get('consentimento') is True and
             dados.get('cadastroConcluido') is True and
             dados.get('facialStatus') == 'pronto' and
@@ -90,8 +104,10 @@ def candidato(documento_id, dados, modelo_id):
         vetor = normalizar(dados.get('facialEmbedding'))
     except (ValueError, TypeError):
         return None
-    return {'id': documento_id, 'nome': dados.get('nome', 'Usuário'), 'vetor': vetor,
-            'versao': versao_foto(dados), 'hash': assinatura_foto(dados)}
+    return {'id': documento_id, 'colecao': colecao, 'nome': dados.get('nome', 'Usuário'),
+            'perfil': 'visitante' if colecao == 'visitantes' else dados.get('perfil'),
+            'expira': dados.get('validoAte') if colecao == 'visitantes' else None,
+            'vetor': vetor, 'versao': versao_foto(dados), 'hash': assinatura_foto(dados)}
 
 
 def registrar_decisao(db, usuario, nota, modelo_id, dispositivo_id):
@@ -101,13 +117,15 @@ def registrar_decisao(db, usuario, nota, modelo_id, dispositivo_id):
         autorizado = False
         atual = None
         if usuario:
-            doc = db.collection('usuarios').document(usuario['id']).get(transaction=transacao)
-            atual = candidato(doc.id, doc.to_dict() or {}, modelo_id) if doc.exists else None
+            colecao = usuario.get('colecao', 'usuarios')
+            doc = db.collection(colecao).document(usuario['id']).get(transaction=transacao)
+            atual = candidato(doc.id, doc.to_dict() or {}, modelo_id, colecao) if doc.exists else None
             autorizado = bool(atual and atual['versao'] == usuario['versao'] and
                               atual['hash'] == usuario['hash'])
         transacao.set(db.collection('acessos').document(), {
             'usuarioId': atual['id'] if autorizado else None,
             'nome': atual['nome'] if autorizado else None,
+            'perfil': atual['perfil'] if autorizado else None,
             'metodo': 'facial', 'autorizado': autorizado,
             'similaridade': float(nota), 'modelo': modelo_id,
             'dispositivoId': dispositivo_id, 'dataHora': firestore.SERVER_TIMESTAMP,

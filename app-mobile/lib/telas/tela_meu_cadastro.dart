@@ -7,11 +7,14 @@ import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import '../componentes/botao_sair.dart';
+import '../componentes/seletor_perfil.dart';
+import '../modelos/perfil.dart';
 import '../servicos/autenticacao_service.dart';
 import '../servicos/service_nfc.dart';
 import 'tela_autorizacao_nfc.dart';
 import 'tela_camera.dart';
 import 'tela_validacao_facial.dart';
+import 'tela_visitantes.dart';
 
 /// Perfil de quem já tem cadastro: nome, foto, situação e ações.
 /// O cartão do perfil vira (flip) e mostra o cartão de acesso por NFC.
@@ -44,6 +47,9 @@ class _TelaMeuCadastroState extends State<TelaMeuCadastro>
   late final Animation<double> _giroCurva;
   bool _ocupado = false;
   bool _virado = false;
+
+  /// Escolha de perfil de contas criadas antes de existir o campo `perfil`.
+  PerfilUsuario? _perfilEscolhido;
   final _nfcService = NfcService();
   bool _lendoNfc = false;
   String? _resultadoNfc;
@@ -215,6 +221,48 @@ class _TelaMeuCadastroState extends State<TelaMeuCadastro>
     }
   }
 
+  // ---------- Perfil ----------
+
+  /// Só para contas antigas, sem perfil. As regras do Firestore aceitam
+  /// gravar o perfil uma única vez; depois ele só muda pela administração.
+  Future<void> _salvarPerfil() async {
+    final perfil = _perfilEscolhido;
+    if (perfil == null) {
+      _aviso('Escolha seu perfil antes de salvar.');
+      return;
+    }
+    setState(() => _ocupado = true);
+    try {
+      await _documento.update({
+        'perfil': perfil.valor,
+        'atualizadoEm': FieldValue.serverTimestamp(),
+      });
+      if (mounted) _aviso('Perfil salvo: ${perfil.rotulo}.');
+    } catch (_) {
+      if (mounted) _aviso('Não foi possível salvar. Tente novamente.');
+    } finally {
+      if (mounted) setState(() => _ocupado = false);
+    }
+  }
+
+  void _abrirVisitantes({required String nome, required bool pronto}) {
+    if (!pronto) {
+      _aviso(
+        'O cadastro de visitantes fica disponível quando o seu cadastro '
+        'estiver ativo.',
+      );
+      return;
+    }
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => TelaVisitantes(
+          usuario: widget.usuario,
+          nomeFuncionario: nome,
+        ),
+      ),
+    );
+  }
+
   // ---------- Nome e foto ----------
 
   Future<void> _editarNome(String nomeAtual) async {
@@ -334,6 +382,7 @@ class _TelaMeuCadastroState extends State<TelaMeuCadastro>
     required Uint8List? bytes,
     required ({String texto, Color cor, IconData icone}) situacao,
     required bool autorizado,
+    required PerfilUsuario? perfil,
   }) {
     final corSelo = autorizado ? _azul : _textoSecundario;
     return Container(
@@ -396,6 +445,17 @@ class _TelaMeuCadastroState extends State<TelaMeuCadastro>
               ),
             ),
           ),
+          if (perfil != null)
+            Positioned(
+              top: 12,
+              left: 12,
+              child: _Selo(
+                icone: perfil.icone,
+                texto: perfil.rotulo,
+                cor: _azul,
+                tamanhoTexto: 11,
+              ),
+            ),
           // Indica que o cartão vira para o acesso por NFC.
           Positioned(
             top: 12,
@@ -569,6 +629,7 @@ class _TelaMeuCadastroState extends State<TelaMeuCadastro>
             dados['cadastroConcluido'] == true &&
             dados['facialStatus'] == 'pronto';
         final autorizado = dados['nfcAutorizado'] == true;
+        final perfil = PerfilUsuario.deValor(dados['perfil']);
         final erro = dados['facialStatus'] == 'erro'
             ? dados['facialMensagem'] as String?
             : null;
@@ -618,6 +679,7 @@ class _TelaMeuCadastroState extends State<TelaMeuCadastro>
                               bytes: bytes,
                               situacao: situacao,
                               autorizado: autorizado,
+                              perfil: perfil,
                             ),
                             verso: _verso(
                               nome: nome,
@@ -651,6 +713,42 @@ class _TelaMeuCadastroState extends State<TelaMeuCadastro>
                           style: GoogleFonts.inter(
                             fontSize: 12,
                             color: _textoSecundario,
+                          ),
+                        ),
+                      ],
+                      if (perfil == null) ...[
+                        const SizedBox(height: 20),
+                        Text(
+                          'Qual é o seu perfil?',
+                          style: GoogleFonts.inter(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                            color: _textoPrincipal,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          'Seu cadastro ainda não tem perfil. Depois de salvo, '
+                          'só a administração pode alterá-lo.',
+                          style: GoogleFonts.inter(
+                            fontSize: 11,
+                            color: _textoSecundario,
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        SeletorPerfil(
+                          selecionado: _perfilEscolhido,
+                          habilitado: !_ocupado,
+                          aoEscolher: (valor) =>
+                              setState(() => _perfilEscolhido = valor),
+                        ),
+                        const SizedBox(height: 10),
+                        SizedBox(
+                          width: double.infinity,
+                          height: 48,
+                          child: FilledButton(
+                            onPressed: _ocupado ? null : _salvarPerfil,
+                            child: const Text('Salvar perfil'),
                           ),
                         ),
                       ],
@@ -700,6 +798,28 @@ class _TelaMeuCadastroState extends State<TelaMeuCadastro>
                         ),
                       ),
                       const SizedBox(height: 12),
+                      if (perfil?.podeCadastrarVisitante ?? false) ...[
+                        SizedBox(
+                          width: double.infinity,
+                          height: 52,
+                          child: FilledButton.tonalIcon(
+                            onPressed: _ocupado
+                                ? null
+                                : () => _abrirVisitantes(
+                                    nome: nome,
+                                    pronto: pronto,
+                                  ),
+                            icon: const Icon(Icons.group_add_outlined),
+                            label: const Text('Visitantes'),
+                            style: FilledButton.styleFrom(
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                      ],
                       if (!autorizado)
                         SizedBox(
                           width: double.infinity,

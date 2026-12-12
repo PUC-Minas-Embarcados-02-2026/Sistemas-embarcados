@@ -1,5 +1,6 @@
 """Testes sem credenciais, webcam ou dados pessoais."""
 import sys
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -137,3 +138,70 @@ def test_decisao_revalida_consentimento_antes_de_registrar(monkeypatch, revogado
     assert gravacoes[0]['autorizado'] is not revogado
     assert gravacoes[0]['acionamentoFisico'] is False
     assert gravacoes[0]['usuarioId'] == (None if revogado else 'id-1')
+
+
+# ---------- Visitantes cadastrados por funcionários ----------
+
+def visitante_facial(**mudanca):
+    dados = cadastro()
+    dados.update(metodo='facial', ativo=True,
+                 validoAte=datetime.now(timezone.utc) + timedelta(hours=2))
+    dados.update(analisar_documento(dados, MotorTeste()))
+    dados.update(mudanca)
+    return dados
+
+
+def test_visitante_com_foto_validada_e_acesso_vigente_vira_candidato():
+    pessoa = candidato('v-1', visitante_facial(), MotorTeste.modelo_id, 'visitantes')
+    assert pessoa['id'] == 'v-1'
+    assert pessoa['colecao'] == 'visitantes'
+    assert pessoa['perfil'] == 'visitante'
+    assert pessoa['expira'] is not None
+
+
+@pytest.mark.parametrize('mudanca', [
+    {'ativo': False},                                                   # revogado
+    {'validoAte': datetime.now(timezone.utc) - timedelta(minutes=1)},   # expirado
+    {'validoAte': datetime.now()},                                      # sem fuso horário
+    {'validoAte': None},
+    {'metodo': 'cartao'},                                               # entra só pelo cartão
+    {'cadastroConcluido': False}, {'facialStatus': 'erro'},
+])
+def test_visitante_fora_da_regra_nao_entra_na_galeria(mudanca):
+    assert candidato('v-1', visitante_facial(**mudanca), MotorTeste.modelo_id, 'visitantes') is None
+
+
+def test_visitante_processa_foto_como_um_cadastro_comum():
+    dados = cadastro()
+    dados.update(metodo='facial', ativo=True,
+                 validoAte=datetime.now(timezone.utc) + timedelta(hours=2))
+    resultado = analisar_documento(dados, MotorTeste())
+    assert resultado['facialStatus'] == 'pronto'
+    assert resultado['cadastroConcluido'] is True
+
+
+def test_decisao_do_visitante_revalida_validade_e_registra_perfil(monkeypatch):
+    dados = visitante_facial()
+    pessoa = candidato('v-1', dados, MotorTeste.modelo_id, 'visitantes')
+    colecoes = []
+    gravacoes = []
+    monkeypatch.setattr(firestore, 'transactional', lambda funcao: funcao)
+
+    def colecao(nome):
+        colecoes.append(nome)
+        documento = SimpleNamespace(id='v-1', exists=True, to_dict=lambda: dados)
+        return SimpleNamespace(document=lambda *args: SimpleNamespace(get=lambda transaction: documento))
+
+    transacao = SimpleNamespace(set=lambda referencia, dados: gravacoes.append(dados))
+    db = SimpleNamespace(collection=lambda nome: colecao(nome) if nome != 'acessos'
+                         else SimpleNamespace(document=lambda *args: None),
+                         transaction=lambda: transacao)
+    assert registrar_decisao(db, pessoa, 0.9, MotorTeste.modelo_id, 'teste') is True
+    assert colecoes[0] == 'visitantes'
+    assert gravacoes[0]['perfil'] == 'visitante'
+
+    # O acesso expira depois de o rosto entrar na galeria: a decisão revalida.
+    dados['validoAte'] = datetime.now(timezone.utc) - timedelta(seconds=1)
+    assert registrar_decisao(db, pessoa, 0.9, MotorTeste.modelo_id, 'teste') is False
+    assert gravacoes[1]['autorizado'] is False
+    assert gravacoes[1]['usuarioId'] is None

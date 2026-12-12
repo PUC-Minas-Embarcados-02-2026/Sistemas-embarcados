@@ -5,6 +5,10 @@ service cloud.firestore {
       return request.auth != null && request.auth.uid == uid;
     }
 
+    function perfilValido(perfil) {
+      return perfil in ['aluno', 'professor', 'funcionario'];
+    }
+
     function escolhaNfc(d) {
       return d.keys().hasAll(['nfcAutorizado', 'nfcDecididoEm'])
         && d.nfcAutorizado is bool
@@ -46,14 +50,26 @@ service cloud.firestore {
           'uid', 'email', 'nome', 'consentimento', 'cadastroConcluido',
           'fotoVersao', 'facialStatus', 'facialMensagem', 'atualizadoEm',
           'fotoRosto', 'fotoTamanhoBytes', 'fotoSalvaEm', 'criadoEm',
-          'nfcAutorizado', 'nfcDecididoEm'
+          'nfcAutorizado', 'nfcDecididoEm', 'perfil'
         ])
+        // O perfil (aluno, professor ou funcionário) é obrigatório no cadastro.
+        && request.resource.data.perfil is string
+        && perfilValido(request.resource.data.perfil)
         && (!request.resource.data.keys().hasAny(['nfcAutorizado', 'nfcDecididoEm'])
           || escolhaNfc(request.resource.data))
         && request.resource.data.criadoEm == request.time;
       allow update: if dono(uid) && escolhaNfc(request.resource.data)
         && request.resource.data.diff(resource.data).affectedKeys()
             .hasOnly(['nfcAutorizado', 'nfcDecididoEm']);
+      // Contas criadas antes do campo `perfil` podem informá-lo uma única vez.
+      // Depois de gravado, o perfil não muda pelo aplicativo.
+      allow update: if dono(uid)
+        && !('perfil' in resource.data)
+        && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['perfil', 'atualizadoEm'])
+        && request.resource.data.perfil is string
+        && perfilValido(request.resource.data.perfil)
+        && request.resource.data.atualizadoEm == request.time;
       // Edição só do nome: não mexe na foto nem no resultado do reconhecimento.
       allow update: if dono(uid)
         && request.resource.data.diff(resource.data).affectedKeys()
@@ -90,6 +106,81 @@ service cloud.firestore {
       }
       allow create, update: if dono(uid) && podeEmitir();
       allow read, delete: if false;
+    }
+
+    // Visitantes: cadastrados por um funcionário, entram por cartão ou rosto.
+    // A aprovação da foto (facialStatus, embedding) é do serviço Python/Admin.
+    match /visitantes/{visitanteId} {
+      // Quem cadastra precisa ser funcionário com cadastro ativo.
+      // ATENÇÃO: o perfil é informado pela própria pessoa no cadastro. Para
+      // exigir conferência da administração, acrescente aqui
+      // `&& eu.get('perfilVerificado', false) == true` e grave esse campo
+      // com o Firebase Admin.
+      function funcionarioAtivo() {
+        let eu = get(/databases/$(database)/documents/usuarios/$(request.auth.uid)).data;
+        return eu.get('perfil', '') == 'funcionario'
+          && eu.get('cadastroConcluido', false) == true
+          && eu.get('facialStatus', '') == 'pronto';
+      }
+
+      function comuns() {
+        let d = request.resource.data;
+        return d.cadastradoPor == request.auth.uid
+          && d.cadastradoPorNome is string
+          && d.cadastradoPorNome.size() <= 200
+          && d.nome is string && d.nome.size() > 0 && d.nome.size() <= 200
+          && d.ativo == true
+          && d.validoAte is timestamp
+          && d.validoAte > request.time
+          && d.validoAte <= request.time + duration.value(90, 'd')
+          && d.criadoEm == request.time && d.atualizadoEm == request.time;
+      }
+
+      function porCartao() {
+        let d = request.resource.data;
+        return d.keys().hasOnly([
+            'nome', 'cadastradoPor', 'cadastradoPorNome', 'metodo', 'ativo',
+            'validoAte', 'criadoEm', 'atualizadoEm', 'cartaoUid'
+          ])
+          && d.metodo == 'cartao'
+          && d.cartaoUid is string
+          && d.cartaoUid.matches('^[0-9A-F]{4,20}$');
+      }
+
+      function porFacial() {
+        let d = request.resource.data;
+        return d.keys().hasOnly([
+            'nome', 'cadastradoPor', 'cadastradoPorNome', 'metodo', 'ativo',
+            'validoAte', 'criadoEm', 'atualizadoEm', 'consentimento',
+            'cadastroConcluido', 'fotoVersao', 'facialStatus',
+            'facialMensagem', 'fotoRosto', 'fotoTamanhoBytes', 'fotoSalvaEm'
+          ])
+          && d.metodo == 'facial'
+          && d.consentimento == true && d.cadastroConcluido == false
+          && d.fotoVersao is string && d.fotoVersao.size() > 0
+          && d.fotoVersao.size() <= 128
+          && d.facialStatus == 'pendente'
+          && d.facialMensagem == 'Aguardando validação da foto.'
+          && d.fotoRosto is bytes && d.fotoRosto.size() > 0
+          && d.fotoRosto.size() <= 716800
+          && d.fotoTamanhoBytes is int
+          && d.fotoTamanhoBytes == d.fotoRosto.size()
+          && d.fotoSalvaEm == request.time;
+      }
+
+      allow create: if request.auth != null && funcionarioAtivo() && comuns()
+        && (porCartao() || porFacial());
+      // Cada funcionário só enxerga os visitantes que ele mesmo cadastrou.
+      allow get, list: if request.auth != null
+        && resource.data.cadastradoPor == request.auth.uid;
+      // O funcionário só pode revogar o acesso (ativo: true -> false).
+      allow update: if request.auth != null
+        && resource.data.cadastradoPor == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['ativo', 'atualizadoEm'])
+        && request.resource.data.ativo == false
+        && request.resource.data.atualizadoEm == request.time;
+      allow delete: if false;
     }
 
     // Inclui a antiga coleção 'usuario' e os registros de acesso.

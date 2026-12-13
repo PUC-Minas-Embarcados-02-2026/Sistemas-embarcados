@@ -43,15 +43,21 @@ Este é um **protótipo validador de pipeline**, não a entrega final. Arquivos:
 | Arquivo | Papel |
 |---|---|
 | `config.py` | Limiares e caminhos centralizados (já calibrados com a webcam do desenvolvedor; recalibrar no hardware final) |
-| `face_utils.py` | Wrapper do MediaPipe: rosto mais próximo, distância (entre olhos), pose (yaw/pitch), nitidez e heurísticas de acessórios (óculos por bordas, máscara por variância de z) |
-| `embedding.py` | `ExtratorTFLite` (MobileFaceNet `mobilefacenet.tflite`, **em uso** em registro e destravamento) + `ExtratorPlaceholder` (geométrico, só para testes) |
-| `database.py` | Banco local em JSON com matching por similaridade de cosseno (protótipo — produção usaria backend). CLI: `listar`, `remover`, `limpar` |
-| `registro.py` | Cadastro via webcam: valida qualidade e salva a **média de 5 capturas** |
-| `destravamento.py` | Catraca: valida distância/pose/nitidez → embedding → matching → aciona servo (placeholder) → fallback RFID/Arduino após falhas repetidas |
-| `requirements.txt` | Dependências e passo a passo dos comandos de execução (em comentários) |
+| `face_utils.py` | Wrapper do MediaPipe: detecção multi-rosto (`detectar_rostos`), distância (entre olhos), pose (yaw/pitch), nitidez e heurísticas de acessórios (óculos por bordas Sobel, máscara por variância de z) |
+| `facial_real.py` | Motor real ONNX (`w600k_mbf.onnx` / InsightFace `buffalo_sc`, 512d) integrado com os filtros de qualidade e acessórios da v0.5 |
+| `banco_facial.py` | Contrato Firestore (`usuarios`, `visitantes`, `acessos`) com revalidação transacional |
+| `integracao_firebase.py` | Listener do Firestore que valida fotos do app (com filtros da v0.5) e grava o embedding ONNX |
+| `catraca_firebase.py` | Catraca integrada: webcam + filtros v0.5 + ONNX + Firebase + Arduino Serial (LCD + RFID simultâneo) |
+| `baixar_modelo.py` | Baixa e valida (SHA-256) o modelo `modelos/w600k_mbf.onnx` |
+| `embedding.py` | `ExtratorTFLite` (MobileFaceNet `mobilefacenet.tflite`, usado nos scripts offline `registro.py` e `destravamento.py`) |
+| `database.py` | Banco local em JSON com matching por similaridade de cosseno (modo offline). CLI: `listar`, `remover`, `limpar` |
+| `registro.py` | Cadastro offline via webcam: valida qualidade e salva a **média de 5 capturas** |
+| `destravamento.py` | Catraca offline: valida distância/pose/nitidez → embedding → matching → aciona servo (placeholder) → RFID/Arduino simultâneo |
+| `requirements-integracao.txt` | Dependências da integração Firebase/ONNX + `pyserial` |
+| `requirements.txt` | Dependências do modo offline e passo a passo dos comandos de execução |
+| `tests/test_integracao.py` | Testes automatizados (Firebase, visitantes, alinhamento, filtros v0.5 e serial Arduino) |
 
-`ExtratorPlaceholder` não tem poder real de discriminação facial e **não deve ir
-para a entrega final**; os fluxos já usam o `ExtratorTFLite`.
+Os fluxos integrados com o app usam **InsightFace ONNX (`w600k_mbf.onnx`)** via `facial_real.py`; os scripts offline usam `ExtratorTFLite` via `embedding.py`.
 
 ## Critérios de qualidade do rosto (consistência do embedding)
 
@@ -95,18 +101,21 @@ Arduino (display/RFID) é via serial (`PORTA_ARDUINO`, `None` desativa).
 
 ## Como executar
 
-Ver `requirements.txt` (comandos de instalação, cadastro, catraca e gestão do banco).
-Resumo: `python registro.py "nome"` e `python destravamento.py`.
+Ver `requirements.txt` e `requirements-integracao.txt` (comandos de instalação,
+download do modelo ONNX, integração Firebase, catraca integrada com Arduino e
+modo offline).
+Resumo (modo integrado): `python baixar_modelo.py`, `python integracao_firebase.py`
+e `python catraca_firebase.py`.
 
 ## Próximos passos pendentes (nesta ordem de prioridade)
 
-1. Validar o embedding do app mobile com o mesmo `mobilefacenet.tflite` usado aqui.
-2. Calibrar `LIMIAR_SIMILARIDADE`, faixas de distância, pose, nitidez e limiares de
+1. Calibrar `--limiar`/`--margem`, faixas de distância, pose, nitidez e limiares de
    acessórios na distância de instalação real da catraca (e com a câmera final).
-3. Substituir os placeholders de hardware pelas chamadas reais de GPIO
-   (servo motor) e leitura do RC522 (RFID).
-4. Conectar as mensagens de status ao display de LED via PCF8574T.
-5. (Opcional, se sobrar tempo) treinar um classificador leve (MobileNetV2)
+2. Substituir o acionamento simulado do servo pelas chamadas reais de GPIO no
+   Raspberry Pi (`gpiozero`/`RPi.GPIO`) ou comando serial ao Arduino.
+3. Validar em hardware físico o conjunto completo (Raspberry Pi + webcam + Arduino
+   com LCD/RFID + app mobile no Firebase).
+4. (Opcional, se sobrar tempo) treinar um classificador leve (MobileNetV2)
    para detecção de acessórios em vez das heurísticas atuais.
 
 ## Convenções e decisões já tomadas (não reabrir sem motivo forte)

@@ -1,71 +1,76 @@
-# Protótipo — Módulo de Reconhecimento Facial
+# Módulo de Reconhecimento Facial (v0.5 + Integração Firebase/ONNX)
+
+**Integração real com app/Firebase + qualidade v0.5 + Arduino (LCD/RFID):**
+- Execute `baixar_modelo.py` (uma vez) para baixar o reconhecedor InsightFace ONNX (`w600k_mbf.onnx`).
+- Execute `integracao_firebase.py` para validar fotos do app com os filtros da v0.5 (distância entre olhos, pose, nitidez e acessórios) e gerar embeddings no Firestore.
+- Execute `catraca_firebase.py` para reconhecer pela webcam (com filtros de qualidade da v0.5) e integrar com o Arduino via Serial (Display LCD + leitura contínua de RFID).
+- Veja também [ENTREGA_FACIAL.md](../ENTREGA_FACIAL.md) para o roteiro completo da integração com Firebase.
 
 Protótipo do trabalho da disciplina de Sistemas Embarcados (catraca/totem com
 Raspberry Pi). Este módulo cobre a parte de **reconhecimento facial** descrita
 nos documentos do projeto: registro (com checagem de qualidade e acessórios) e
-destravamento da catraca (com fallback para RFID).
+destravamento da catraca (com RFID simultâneo via Arduino).
 
 ## Estrutura
 
 - `config.py` — limiares e caminhos (já calibrados com a webcam do desenvolvedor; recalibrar no hardware final)
-- `face_utils.py` — detecção do rosto, distância (entre olhos), pose, nitidez e heurísticas de acessórios (MediaPipe Face Landmarker)
-- `embedding.py` — geração do vetor facial (embedding):
-  - `ExtratorTFLite`: MobileFaceNet (`mobilefacenet.tflite`), **usado nos fluxos de registro e destravamento**
-  - `ExtratorPlaceholder`: geométrico, só para testes de pipeline, **não é o modelo final**
-- `database.py` — banco local em JSON com embeddings cadastrados + matching por similaridade de cosseno
-- `registro.py` — cadastro facial (webcam guia o usuário e salva a média de várias capturas)
-- `destravamento.py` — catraca: reconhece o rosto, aciona o servo motor (placeholder) e cai para RFID/Arduino se falhar muitas vezes seguidas
-- `requirements.txt` — dependências e passo a passo dos comandos de execução
+- `face_utils.py` — detecção de rostos, distância (entre olhos), pose (`yaw`/`pitch`), nitidez (Laplaciano) e heurísticas de acessórios (óculos por bordas Sobel, máscara por variância de `z`) via MediaPipe Face Landmarker
+- `facial_real.py` — motor unificado (MediaPipe + filtros da v0.5 + alinhamento ArcFace + InsightFace ONNX `w600k_mbf.onnx` 512d) usado na integração Firebase
+- `banco_facial.py` — contrato Firestore para `usuarios`, `visitantes` e registro transacional em `acessos`
+- `integracao_firebase.py` — escuta fotos do app no Firestore, aplica os filtros de qualidade/acessórios e grava o embedding ONNX
+- `catraca_firebase.py` — catraca integrada: webcam + filtros v0.5 + ONNX + Firebase + Arduino Serial (LCD + RFID simultâneo)
+- `baixar_modelo.py` — baixa e valida por SHA-256 o modelo `modelos/w600k_mbf.onnx`
+- `embedding.py` — `ExtratorTFLite` (`mobilefacenet.tflite`), usado nos scripts offline (`registro.py` / `destravamento.py`)
+- `database.py` — banco local em JSON com embeddings cadastrados + matching por similaridade de cosseno (modo offline)
+- `registro.py` / `destravamento.py` — fluxo offline via webcam + JSON local + Arduino
+- `requirements-integracao.txt` — dependências da integração Firebase/ONNX + `pyserial`
+- `requirements.txt` — dependências do modo offline (TFLite) e guia de comandos
+- `tests/test_integracao.py` — testes automatizados (Firebase, alinhamento, visitantes, filtros de qualidade v0.5 e serial do Arduino)
 
-## Como rodar (com webcam local)
+## Como rodar (Integração Firebase + ONNX + Arduino)
 
 ```bash
 python -m venv .venv
 source .venv/bin/activate        # Windows: .venv\Scripts\activate
-pip install -r requirements.txt
+pip install -r requirements-integracao.txt
+python baixar_modelo.py
 ```
 
-O `ExtratorTFLite` precisa de `tflite-runtime` (Raspberry Pi/Linux) **ou** `tensorflow` (PC);
-instale um dos dois (ver `requirements.txt`).
+O arquivo `face_landmarker.task` (MediaPipe) já está nesta pasta e o `baixar_modelo.py`
+baixa `modelos/w600k_mbf.onnx` (InsightFace `buffalo_sc`) com validação SHA-256.
 
-Arquivos exigidos na raiz do projeto:
-- `face_landmarker.task` (MediaPipe; link em `config.py`)
-- `mobilefacenet.tflite` (modelo de embedding)
+Antes de rodar:
+- Coloque a credencial Firebase Admin em `../database/firebase_credentials.json` (ou defina `GOOGLE_APPLICATION_CREDENTIALS`).
+- Ajuste em `config.py` (ou via CLI): `CAMERA_INDEX` e `PORTA_ARDUINO` (ex: `COM3`, `/dev/ttyACM0`; `None` desativa o Arduino).
 
-Antes de rodar, ajuste em `config.py`: `CAMERA_INDEX` (índice da webcam) e
-`PORTA_ARDUINO` (ex: `/dev/ttyACM0`, `COM3`; `None` = sem display/RFID).
-
-Cadastrar um usuário:
+Terminal 1 — processar fotos enviadas pelo app (com filtros de qualidade e acessórios da v0.5):
 ```bash
-python registro.py "joao"
+python integracao_firebase.py
 ```
-Fique de frente, dentro da faixa de distância, sem óculos/máscara, e pressione
-`c`. São capturados 5 frames válidos e salva-se a **média** dos embeddings.
-Pressione `q` para cancelar.
 
-Rodar a catraca:
+Terminal 2 — rodar a catraca integrada (facial + LCD + RFID simultâneo):
 ```bash
-python destravamento.py
+python catraca_firebase.py --camera 0
+# Com Arduino conectado:
+python catraca_firebase.py --camera 0 --porta-arduino COM3
 ```
 Pressione `q` para encerrar.
 
-### Gerenciando os cadastros locais
-
-Você pode visualizar e apagar os rostos cadastrados no banco de dados local (`usuarios_embeddings.json`) usando o arquivo `database.py`:
-
+Rodar testes automatizados:
 ```bash
-# Ver quem está cadastrado
-python database.py listar
-
-# Apagar um usuário específico
-python database.py remover "joao"
-
-# Apagar todos os usuários cadastrados
-python database.py limpar
+pip install pytest
+python -m pytest tests -q
 ```
 
-Ao mudar critérios de qualidade/distância, refaça os cadastros
-(`python database.py limpar` e depois `python registro.py "nome"`).
+### Modo offline (webcam + JSON local + TFLite — opcional)
+
+Para testar localmente sem Firebase usando `mobilefacenet.tflite` (requer `tflite-runtime` ou `tensorflow`):
+
+```bash
+python registro.py "joao"     # pressione 'c' para capturar 5 frames válidos e salvar a média
+python destravamento.py       # reconhecimento offline + Arduino
+python database.py listar     # gerenciar cadastros locais (listar / remover "joao" / limpar)
+```
 
 ## Consistência do embedding (critérios de qualidade)
 
@@ -95,21 +100,19 @@ A tela do registro mostra `Bordas olhos`, `Boca`, `Dist.olhos`, `yaw`, `pitch` e
 `nitidez` em tempo real. Meça com e sem o acessório, na posição correta, e
 ajuste os limiares em `config.py`.
 
-## O que falta para a versão "de verdade" (próximos passos do trabalho)
+## O que falta para a versão final (próximos passos do trabalho)
 
-1. **Validar o embedding do app mobile** com o mesmo `mobilefacenet.tflite`, conforme
-   decidido no `Stack_Reconhecimento_Facial.md`.
-2. **Calibrar `LIMIAR_SIMILARIDADE`**, as faixas de distância, pose, nitidez e os
-   limiares de acessórios em `config.py` com testes reais na distância em que a
-   catraca vai ficar instalada.
-3. **Trocar os placeholders de hardware** (`abrir_catraca`, `ler_rfid`) pelas
-   bibliotecas reais do Pi (`gpiozero`/`RPi.GPIO` para o servo, `mfrc522` para o RC522).
-4. **Ligar o display de LED** (via PCF8574T) às mensagens que hoje aparecem só no `cv2.imshow`.
-5. Opcional, se sobrar tempo: treinar um classificador leve (MobileNetV2) para
-   detecção de óculos/máscara em vez das heurísticas atuais, como já é discutido
-   no `Stack_Reconhecimento_Facial.md`.
+1. **Calibrar `--limiar`, `--margem`**, as faixas de distância, pose, nitidez e os
+   limiares de acessórios em `config.py` com testes reais na distância e câmera
+   definitivas da catraca.
+2. **Trocar o acionamento simulado do servo** pelo controle real de GPIO no
+   Raspberry Pi (`gpiozero`/`RPi.GPIO`) ou comando serial dedicado ao Arduino.
+3. **Validar a integração completa em hardware físico** (Raspberry Pi + webcam +
+   Arduino com LCD/RFID + app mobile no Firebase).
+4. Opcional, se sobrar tempo: treinar um classificador leve (MobileNetV2) para
+   detecção de óculos/máscara em vez das heurísticas atuais.
 
-Este protótipo já valida o **fluxo completo de software**: registro → checagem
-de qualidade/acessórios → salvamento do embedding (média de capturas) → matching
-→ sinal de abertura da catraca — faltando só o hardware real do Pi e a
-integração com o app.
+Este módulo já unifica o **fluxo completo de software**: app mobile → Firestore →
+validação de qualidade/acessórios (v0.5) → embedding ONNX (`w600k_mbf.onnx`) →
+matching em tempo real (`usuarios` e `visitantes`) → registro transacional em
+`acessos` + display LCD e RFID simultâneo via Arduino.

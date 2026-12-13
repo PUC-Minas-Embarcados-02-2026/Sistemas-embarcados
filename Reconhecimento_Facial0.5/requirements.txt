@@ -1,57 +1,62 @@
 # =============================================================================
 # DEPENDENCIAS  (instalar com: pip install -r requirements.txt)
 # =============================================================================
+# Para a integracao completa com Firebase + ONNX com versoes pinadas (Python 3.11/3.12),
+# prefira: pip install -r requirements-integracao.txt
 mediapipe>=0.10
 opencv-python
 numpy
 pyserial
+onnxruntime
+firebase-admin
+google-cloud-firestore
 
-# Runtime do modelo de embedding (MobileFaceNet .tflite). Instalar UM dos dois:
+# Runtime opcional apenas para os scripts offline (registro.py / destravamento.py com TFLite):
 #   - No Raspberry Pi / Linux:  pip install tflite-runtime
 #   - No PC (fallback):         pip install tensorflow
 # tflite-runtime
 # tensorflow
 
 # =============================================================================
-# COMANDOS PARA EXECUCAO DO RECONHECIMENTO  (rodar na raiz do projeto)
+# COMANDOS PARA EXECUCAO INTEGRADA (Firebase + ONNX + Qualidade v0.5 + Arduino)
 # =============================================================================
 #
-# 1) Preparar o ambiente (uma vez)
+# 1) Preparar o ambiente (uma vez, Python 3.11 ou 3.12 64 bits)
 #      python -m venv .venv
 #      source .venv/bin/activate            # Windows: .venv\Scripts\activate
-#      pip install -r requirements.txt
+#      pip install -r requirements-integracao.txt
 #
-# 2) Arquivos de modelo exigidos na raiz do projeto
-#      face_landmarker.task   (MediaPipe) baixar de:
-#        https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/latest/face_landmarker.task
-#      mobilefacenet.tflite   (embedding)
+# 2) Baixar o modelo ONNX (InsightFace buffalo_sc / w600k_mbf.onnx)
+#      python baixar_modelo.py
+#    Obs: face_landmarker.task (MediaPipe) ja esta incluso nesta pasta.
 #
-# 3) Configurar em config.py (antes de rodar)
-#      CAMERA_INDEX     indice da webcam (0, 1, 2...)
-#      PORTA_ARDUINO    ex: "/dev/ttyACM0" (Linux) ou "COM3" (Windows); None = sem display/RFID
+# 3) Configurar credencial Firebase e parametros em config.py
+#      - Coloque a chave Admin em ../database/firebase_credentials.json
+#        (ou defina GOOGLE_APPLICATION_CREDENTIALS)
+#      - Ajuste CAMERA_INDEX e PORTA_ARDUINO (ex: "COM3" ou "/dev/ttyACM0"; None desativa)
 #
-# 4) Cadastrar um usuario (webcam)
-#      python registro.py "joao"
-#      - Posicione-se de frente, dentro da faixa de distancia, sem oculos/mascara
-#      - Pressione 'c' para iniciar: sao capturados 5 frames validos e o embedding
-#        salvo e a MEDIA deles. Pressione 'q' para cancelar.
-#      - A tela mostra os valores para calibracao: Bordas olhos, Boca, Dist.olhos,
-#        yaw, pitch e nitidez
+# 4) Rodar o processador de cadastros do app (Terminal 1)
+#      python integracao_firebase.py
+#      - Valida fotos enviadas pelo app com os filtros da v0.5 (distancia entre olhos,
+#        pose yaw/pitch, nitidez e oculos/mascara) e grava o embedding ONNX no Firestore.
 #
-# 5) Rodar a catraca (reconhecimento + fallback RFID)
-#      python destravamento.py
-#      - Exige distancia (faixa DESTRAVAMENTO_*), pose frontal e nitidez antes de comparar
-#      - Pressione 'q' para encerrar
+# 5) Rodar a catraca integrada (Terminal 2)
+#      python catraca_firebase.py --camera 0
+#      - Com Arduino conectado: python catraca_firebase.py --camera 0 --porta-arduino COM3
+#      - Aplica filtros da v0.5 (distancia, pose, nitidez), compara com usuarios/visitantes
+#        no Firestore, envia o nome ao LCD e le o RFID continuamente via Serial.
 #
-# 6) Gerenciar os cadastros (usuarios_embeddings.json)
-#      python database.py listar
-#      python database.py remover "joao"
-#      python database.py limpar
+# 6) Rodar testes automatizados
+#      pip install pytest
+#      python -m pytest tests -q
 #
-# 7) Refazer cadastros apos mudar criterios de qualidade/distancia (embeddings antigos
-#    foram gerados com 1 frame e outros criterios)
-#      python database.py limpar
-#      python registro.py "joao"
+# =============================================================================
+# MODO OFFLINE (JSON local + MobileFaceNet TFLite - opcional)
+# =============================================================================
+# Exige mobilefacenet.tflite na pasta e tflite-runtime ou tensorflow instalado:
+#      python registro.py "joao"            # captura media de 5 frames validos (tecla 'c')
+#      python destravamento.py              # catraca offline com JSON + Arduino
+#      python database.py listar            # listar / remover "joao" / limpar
 #
-# 8) Verificar sintaxe rapidamente (opcional)
-#      python -m py_compile face_utils.py registro.py destravamento.py config.py
+# Verificar sintaxe rapidamente:
+#      python -m py_compile config.py face_utils.py facial_real.py banco_facial.py integracao_firebase.py catraca_firebase.py baixar_modelo.py registro.py destravamento.py

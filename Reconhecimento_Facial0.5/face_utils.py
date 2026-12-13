@@ -118,45 +118,50 @@ class DetectorFacial:
         )
         self.detector = vision.FaceLandmarker.create_from_options(options)
 
-    def detectar_rosto_mais_proximo(self, frame_bgr: np.ndarray) -> ResultadoRosto | None:
-        """
-        Roda a detecção no frame e retorna o rosto com maior bounding box
-        (ou seja, o mais próximo da câmera). Retorna None se nenhum rosto for achado.
-        """
+    def detectar_rostos(self, frame_bgr: np.ndarray) -> list[ResultadoRosto]:
+        """Expõe todos os rostos detectados com métricas de distância, pose, nitidez e bordas."""
         h, w, _ = frame_bgr.shape
         frame_rgb = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB)
         mp_image = mp.Image(image_format=mp.ImageFormat.SRGB, data=frame_rgb)
 
         resultado = self.detector.detect(mp_image)
         if not resultado.face_landmarks:
-            return None
+            return []
 
-        melhor_rosto = None
-        melhor_area = -1
+        rostos = []
         for landmarks in resultado.face_landmarks:
             xs = [lm.x for lm in landmarks]
             ys = [lm.y for lm in landmarks]
             x_min, x_max = min(xs) * w, max(xs) * w
             y_min, y_max = min(ys) * h, max(ys) * h
-            area = (x_max - x_min) * (y_max - y_min)
-            if area > melhor_area:
-                melhor_area = area
-                proporcao = (x_max - x_min) / w
-                olho_e, olho_d = landmarks[33], landmarks[263]
-                dist_olhos = np.hypot((olho_e.x - olho_d.x) * w, (olho_e.y - olho_d.y) * h) / w
-                yaw, pitch = _calcular_pose(landmarks)
-                melhor_rosto = ResultadoRosto(
-                    landmarks=landmarks,
-                    bbox=(int(x_min), int(y_min), int(x_max), int(y_max)),
-                    proporcao_frame=proporcao,
-                    proporcao_olhos=float(dist_olhos),
-                    yaw=float(yaw),
-                    pitch=float(pitch),
-                )
-        if melhor_rosto is not None:
-            melhor_rosto.nitidez = _calcular_nitidez(frame_bgr, melhor_rosto.bbox)
-            melhor_rosto.bordas_olhos = _calcular_bordas_olhos(frame_bgr, melhor_rosto.landmarks)
-        return melhor_rosto
+            bbox = (int(x_min), int(y_min), int(x_max), int(y_max))
+            proporcao = (x_max - x_min) / w
+            olho_e, olho_d = landmarks[33], landmarks[263]
+            dist_olhos = np.hypot((olho_e.x - olho_d.x) * w, (olho_e.y - olho_d.y) * h) / w
+            yaw, pitch = _calcular_pose(landmarks)
+            rostos.append(ResultadoRosto(
+                landmarks=landmarks,
+                bbox=bbox,
+                proporcao_frame=proporcao,
+                proporcao_olhos=float(dist_olhos),
+                yaw=float(yaw),
+                pitch=float(pitch),
+                nitidez=_calcular_nitidez(frame_bgr, bbox),
+                bordas_olhos=_calcular_bordas_olhos(frame_bgr, landmarks),
+            ))
+        return rostos
+
+    def detectar_rosto_mais_proximo(self, frame_bgr: np.ndarray) -> ResultadoRosto | None:
+        """
+        Roda a detecção no frame e retorna o rosto com maior bounding box
+        (ou seja, o mais próximo da câmera). Retorna None se nenhum rosto for achado.
+        """
+        rostos = self.detectar_rostos(frame_bgr)
+        return max(
+            rostos,
+            key=lambda r: (r.bbox[2] - r.bbox[0]) * (r.bbox[3] - r.bbox[1]),
+            default=None,
+        )
 
     def fechar(self):
         self.detector.close()

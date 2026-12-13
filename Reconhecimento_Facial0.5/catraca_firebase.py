@@ -1,4 +1,4 @@
-"""Catraca integrada: webcam -> qualidade v0.5 -> ONNX -> Firebase + Arduino (LCD/RFID)."""
+"""Catraca integrada na Raspberry Pi 5: webcam -> qualidade v0.5 -> ONNX -> Firebase + GPIO/I2C/SPI (Servo, LCD, RFID)."""
 import argparse
 import os
 import time
@@ -9,58 +9,9 @@ from threading import Lock
 import cv2
 
 import config
-from banco_facial import candidato, conectar, registrar_decisao
+from banco_facial import candidato, conectar, registrar_decisao, registrar_decisao_rfid
 from facial_real import FotoInvalida, MotorFacial, identificar
-
-
-def conectar_arduino(porta: str | None, baudrate: int):
-    """Abre a conexão serial com o Arduino (LCD + RFID) se uma porta estiver configurada."""
-    if not porta:
-        return None
-    try:
-        import serial  # type: ignore
-    except ImportError:
-        print('[AVISO SERIAL] pyserial não instalado; Arduino/RFID desativado.')
-        return None
-    try:
-        print(f'[SERIAL] Conectando ao Arduino na porta {porta} ({baudrate} bps)...')
-        conn = serial.Serial(porta, baudrate, timeout=1)
-        time.sleep(2)  # Aguarda o Arduino reiniciar após abrir a serial
-        return conn
-    except Exception as erro:
-        print(f'[ERRO SERIAL] Não foi possível conectar ao Arduino: {erro}')
-        return None
-
-
-def enviar_display_arduino(serial_conn, nome: str):
-    """Envia <nome>\\n para o Arduino exibir boas-vindas no display LCD."""
-    if not serial_conn:
-        return
-    try:
-        nome_limpo = unicodedata.normalize('NFKD', nome).encode('ascii', 'ignore').decode()
-        serial_conn.write(f'{nome_limpo}\n'.encode('utf-8'))
-        serial_conn.flush()
-        print(f'[SERIAL] Nome enviado para o display: {nome_limpo}')
-    except Exception as erro:
-        print(f'[ERRO SERIAL] Falha ao enviar nome ao Arduino: {erro}')
-
-
-def ler_rfid_arduino(serial_conn):
-    """Lê de forma não bloqueante a resposta do RFID enviada pelo Arduino via Serial."""
-    if serial_conn and serial_conn.in_waiting > 0:
-        try:
-            linha = serial_conn.readline().decode('utf-8', errors='ignore').strip()
-            if not linha:
-                return None
-            if linha == 'Abre porta':
-                return 'Tag Valida'
-            if linha == 'Invalido :(':
-                print('[RFID] Tag lida pelo Arduino é inválida.')
-            else:
-                print(f'[ARDUINO MSG] {linha}')
-        except Exception as erro:
-            print(f'[ERRO SERIAL] {erro}')
-    return None
+from hardware_pi import HardwareCatraca
 
 
 def main():
@@ -68,23 +19,24 @@ def main():
     parser.add_argument('--camera', type=int, default=config.CAMERA_INDEX)
     parser.add_argument('--limiar', type=float, default=0.60)
     parser.add_argument('--margem', type=float, default=0.08)
-    parser.add_argument('--dispositivo', default='notebook_demo')
-    parser.add_argument('--porta-arduino', default=config.PORTA_ARDUINO,
-                        help='Porta serial do Arduino (ex: COM3 ou /dev/ttyACM0).')
-    parser.add_argument('--baudrate', type=int, default=config.BAUDRATE_ARDUINO)
+    parser.add_argument('--dispositivo', default='raspberry_pi_5')
+    parser.add_argument('--simular-hardware', action='store_true', default=config.SIMULAR_HARDWARE,
+                        help='Força modo simulado para Servo, LCD e RFID (automático no PC).')
+    parser.add_argument('--sem-janela', action='store_true',
+                        help='Executa sem janela OpenCV (ideal para Raspberry Pi 5 headless).')
     args = parser.parse_args()
     if not 0 < args.limiar <= 1 or not 0 <= args.margem <= 2:
         parser.error('Limiar deve estar entre 0 e 1; margem entre 0 e 2.')
 
     motor = MotorFacial()
-    db = cap = serial_conn = None
+    hw = HardwareCatraca(simular=args.simular_hardware)
+    db = cap = None
     observadores = []
     # Uma galeria por coleção: pessoas (usuarios) e visitantes com acesso facial.
     galerias = {'usuarios': {}, 'visitantes': {}}
     trava = Lock()
     try:
         db = conectar()
-        serial_conn = conectar_arduino(args.porta_arduino, args.baudrate)
 
         def observar(colecao):
             def receber(documentos, alteracoes, horario):
@@ -108,27 +60,44 @@ def main():
 
         anterior, consecutivos, proximo_evento = None, 0, 0.0
         ultima_identidade, ultima_mensagem, ultima_cor = None, '', (0, 180, 255)
-        print('Webcam ativa (Facial + RFID). Q encerra. Liberação simulada no PC; LCD/RFID via Serial se conectado.')
+        print(f'Catraca ativa ({hw.status_resumo()}). Q ou Ctrl+C encerra.')
 
         while True:
             ok, frame = cap.read()
             if not ok:
                 raise RuntimeError('A câmera parou de fornecer imagens.')
 
-            # Leitura contínua do RFID via Arduino desde o início (sem esperar falhas faciais)
-            tag = ler_rfid_arduino(serial_conn)
-            if tag is not None:
-                print('[CATRACA] Acesso liberado via RFID (Arduino).')
-                for _ in range(45):
-                    ok_f, f = cap.read()
-                    if not ok_f:
-                        break
-                    cv2.putText(f, 'Bem-vindo, RFID!', (10, 30),
-                                cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 200, 0), 2)
-                    cv2.imshow('PUC Access - Reconhecimento integrado', f)
-                    cv2.waitKey(1)
-                for _ in range(5):
-                    cap.read()
+            # Leitura contínua do RFID MFRC522 direto na Raspberry Pi 5 (SPI0)
+            uid = hw.ler_rfid()
+            if uid is not None:
+                try:
+                    liberado_rfid, pessoa_rfid = registrar_decisao_rfid(
+                        db, uid, args.dispositivo, acionamento_fisico=hw.acionamento_fisico
+                    )
+                except Exception as erro:
+                    print(f'[RFID] Falha Firebase ({type(erro).__name__}); acesso não liberado.')
+                    hw.negar_acesso('Erro conexao')
+                else:
+                    if liberado_rfid and pessoa_rfid:
+                        hw.liberar_acesso(pessoa_rfid['nome'], via='rfid')
+                        msg_rfid = f"Bem-vindo, {pessoa_rfid['nome']} (RFID)!"
+                        cor_rfid = (0, 200, 0)
+                    else:
+                        hw.negar_acesso('Cartao invalido')
+                        msg_rfid = f'RFID nao autorizado ({uid})'
+                        cor_rfid = (0, 0, 255)
+                    if not args.sem_janela:
+                        msg_ascii = unicodedata.normalize('NFKD', msg_rfid).encode('ascii', 'ignore').decode()
+                        for _ in range(30):
+                            ok_f, f = cap.read()
+                            if not ok_f:
+                                break
+                            cv2.putText(f, msg_ascii[:85], (10, 30),
+                                        cv2.FONT_HERSHEY_SIMPLEX, 0.7, cor_rfid, 2)
+                            cv2.imshow('PUC Access - Catraca Pi 5', f)
+                            cv2.waitKey(1)
+                        for _ in range(5):
+                            cap.read()
                 continue
 
             cor = (0, 180, 255)
@@ -155,18 +124,24 @@ def main():
                 agora = time.monotonic()
                 if (consecutivos >= 3 or (pessoas and usuario is None)) and agora >= proximo_evento:
                     try:
-                        liberado = registrar_decisao(db, usuario, nota, motor.modelo_id, args.dispositivo)
+                        liberado = registrar_decisao(
+                            db, usuario, nota, motor.modelo_id, args.dispositivo,
+                            acionamento_fisico=hw.acionamento_fisico,
+                        )
                     except Exception as erro:
                         # Sem confirmar o registro atual no servidor, nunca liberar.
                         mensagem = 'Falha de conexao com Firebase: acesso nao liberado'
                         print(f'Falha Firebase ({type(erro).__name__}); acesso não liberado.')
+                        hw.negar_acesso('Erro conexao')
                         consecutivos, anterior = 0, None
                     else:
                         if liberado:
-                            enviar_display_arduino(serial_conn, usuario['nome'])
-                            mensagem = f"Bem-vindo, {usuario['nome']}! LIBERACAO SIMULADA"
+                            hw.liberar_acesso(usuario['nome'], via='facial')
+                            sufixo = 'CATRACA LIBERADA' if hw.acionamento_fisico else 'LIBERACAO SIMULADA'
+                            mensagem = f"Bem-vindo, {usuario['nome']}! {sufixo}"
                             cor = (0, 200, 0)
                         else:
+                            hw.negar_acesso('Nao reconhecido')
                             mensagem = 'ACESSO NEGADO'
                             cor = (0, 0, 255)
                         print(f"{mensagem} | similaridade={nota:.3f}")
@@ -183,25 +158,24 @@ def main():
                 anterior, consecutivos = None, 0
                 mensagem = str(erro)
 
-            # OpenCV usa fonte ASCII; mantém a mensagem legível na janela.
-            mensagem = unicodedata.normalize('NFKD', mensagem).encode('ascii', 'ignore').decode()
-            cv2.putText(frame, mensagem[:85], (10, 28), cv2.FONT_HERSHEY_SIMPLEX, 0.52, cor, 2)
-            if debug_txt:
-                cv2.putText(frame, debug_txt, (10, 52), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (255, 255, 0), 1)
-            status_arduino = 'Arduino: ON' if serial_conn else 'Arduino: OFF'
-            cv2.putText(frame, f'DEMO | {len(pessoas)} cadastros | {status_arduino} | Q: sair',
-                        (10, frame.shape[0] - 15), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 1)
-            cv2.imshow('PUC Access - Reconhecimento integrado', frame)
-            if cv2.waitKey(1) & 0xFF == ord('q'):
-                break
+            if not args.sem_janela:
+                mensagem = unicodedata.normalize('NFKD', mensagem).encode('ascii', 'ignore').decode()
+                cv2.putText(frame, mensagem[:85], (10, 28), cv2.FONT_HERSHEY_SIMPLEX, 0.52, cor, 2)
+                if debug_txt:
+                    cv2.putText(frame, debug_txt, (10, 52), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (255, 255, 0), 1)
+                cv2.putText(frame, f'{len(pessoas)} cadastros | {hw.status_resumo()} | Q: sair',
+                            (10, frame.shape[0] - 15), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (255, 255, 255), 1)
+                cv2.imshow('PUC Access - Catraca Pi 5', frame)
+                if cv2.waitKey(1) & 0xFF == ord('q'):
+                    break
     except KeyboardInterrupt:
         pass
     finally:
-        if serial_conn is not None:
-            serial_conn.close()
+        hw.fechar()
         if cap is not None:
             cap.release()
-        cv2.destroyAllWindows()
+        if not args.sem_janela:
+            cv2.destroyAllWindows()
         for observador in observadores:
             observador.unsubscribe()
         if db:

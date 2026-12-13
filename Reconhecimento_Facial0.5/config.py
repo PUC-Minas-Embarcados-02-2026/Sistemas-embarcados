@@ -61,8 +61,29 @@ from pathlib import Path
 
 MODELO_FACE_LANDMARKER = str(Path(__file__).parent / "face_landmarker.task")
 
-# --- Arduino (Display LCD) ---
-# Altere para a porta correta onde o Arduino está conectado (ex: 'COM3' no Windows, '/dev/ttyACM0' ou '/dev/ttyUSB0' no Linux)
-# Para testar sem o display (Arduino), deixe como None
-PORTA_ARDUINO = None
-BAUDRATE_ARDUINO = 115200
+# --- Hardware direto na Raspberry Pi 5 (sem Arduino) ---
+# Deixe False na Raspberry Pi 5 (em PC/Windows entra em modo simulado automaticamente).
+SIMULAR_HARDWARE = False
+
+# Servo motor da catraca (numeração BCM; GPIO 18 = pino físico 12)
+GPIO_SERVO = 18
+SERVO_ANGULO_FECHADO = 0
+SERVO_ANGULO_ABERTO = 90
+SERVO_TEMPO_ABERTO = 3.0
+
+# Display LCD 16x2 via I2C (PCF8574T; bus 1: GPIO 2 = SDA / pino 3, GPIO 3 = SCL / pino 5)
+LCD_I2C_PORTA = 1
+LCD_I2C_ENDERECO = 0x27
+LCD_EXPANDER = "PCF8574"
+LCD_COLUNAS = 16
+LCD_LINHAS = 2
+LCD_TEMPO_MENSAGEM = 4.0
+
+# Leitor RFID MFRC522 via SPI0 (CE0=GPIO8/pino24, SCK=GPIO11/pino23, MOSI=GPIO10/pino19, MISO=GPIO9/pino21)
+RFID_SPI_BUS = 0
+RFID_SPI_DEVICE = 0
+GPIO_RFID_RST = 25          # pino físico 22
+RFID_COOLDOWN_SEGUNDOS = 3.0
+
+# UIDs permitidos no modo offline (destravamento.py sem Firebase); na catraca_firebase.py a validação é no Firestore.
+RFID_UIDS_OFFLINE = {"B79F1415"}

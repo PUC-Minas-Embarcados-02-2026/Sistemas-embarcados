@@ -6,10 +6,14 @@
 mediapipe>=0.10
 opencv-python
 numpy
-pyserial
 onnxruntime
 firebase-admin
 google-cloud-firestore
+
+# Hardware direto na Raspberry Pi 5 (Servo + LCD I2C + RFID SPI - instalar somente na Pi 5):
+#   sudo apt install -y python3-lgpio python3-smbus i2c-tools
+#   pip install gpiozero rpi-lgpio RPLCD smbus2 mfrc522 spidev
+# Habilitar I2C e SPI na Pi 5: sudo raspi-config -> Interface Options -> I2C e SPI
 
 # Runtime opcional apenas para os scripts offline (registro.py / destravamento.py com TFLite):
 #   - No Raspberry Pi / Linux:  pip install tflite-runtime
@@ -18,33 +22,34 @@ google-cloud-firestore
 # tensorflow
 
 # =============================================================================
-# COMANDOS PARA EXECUCAO INTEGRADA (Firebase + ONNX + Qualidade v0.5 + Arduino)
+# COMANDOS PARA EXECUCAO INTEGRADA (Raspberry Pi 5 + Firebase + ONNX + Qualidade v0.5)
 # =============================================================================
 #
 # 1) Preparar o ambiente (uma vez, Python 3.11 ou 3.12 64 bits)
 #      python -m venv .venv
 #      source .venv/bin/activate            # Windows: .venv\Scripts\activate
 #      pip install -r requirements-integracao.txt
+#    Na Raspberry Pi 5, instalar tambem os pacotes de hardware listados acima.
 #
 # 2) Baixar o modelo ONNX (InsightFace buffalo_sc / w600k_mbf.onnx)
 #      python baixar_modelo.py
 #    Obs: face_landmarker.task (MediaPipe) ja esta incluso nesta pasta.
 #
-# 3) Configurar credencial Firebase e parametros em config.py
+# 3) Configurar credencial Firebase e pinagem em config.py
 #      - Coloque a chave Admin em ../database/firebase_credentials.json
 #        (ou defina GOOGLE_APPLICATION_CREDENTIALS)
-#      - Ajuste CAMERA_INDEX e PORTA_ARDUINO (ex: "COM3" ou "/dev/ttyACM0"; None desativa)
+#      - Confira CAMERA_INDEX, GPIO_SERVO (18), LCD_I2C_ENDERECO (0x27) e GPIO_RFID_RST (25)
 #
 # 4) Rodar o processador de cadastros do app (Terminal 1)
 #      python integracao_firebase.py
 #      - Valida fotos enviadas pelo app com os filtros da v0.5 (distancia entre olhos,
 #        pose yaw/pitch, nitidez e oculos/mascara) e grava o embedding ONNX no Firestore.
 #
-# 5) Rodar a catraca integrada (Terminal 2)
+# 5) Rodar a catraca integrada na Raspberry Pi 5 (Terminal 2)
 #      python catraca_firebase.py --camera 0
-#      - Com Arduino conectado: python catraca_firebase.py --camera 0 --porta-arduino COM3
-#      - Aplica filtros da v0.5 (distancia, pose, nitidez), compara com usuarios/visitantes
-#        no Firestore, envia o nome ao LCD e le o RFID continuamente via Serial.
+#      - Em modo headless (sem monitor na Pi 5): python catraca_firebase.py --camera 0 --sem-janela
+#      - Controla diretamente Servo (GPIO 18), LCD 16x2 I2C (0x27) e RFID MFRC522 (SPI0).
+#      - Em PC/Windows entra em modo simulado automaticamente.
 #
 # 6) Rodar testes automatizados
 #      pip install pytest
@@ -55,8 +60,8 @@ google-cloud-firestore
 # =============================================================================
 # Exige mobilefacenet.tflite na pasta e tflite-runtime ou tensorflow instalado:
 #      python registro.py "joao"            # captura media de 5 frames validos (tecla 'c')
-#      python destravamento.py              # catraca offline com JSON + Arduino
+#      python destravamento.py              # catraca offline com JSON + hardware direto da Pi 5
 #      python database.py listar            # listar / remover "joao" / limpar
 #
 # Verificar sintaxe rapidamente:
-#      python -m py_compile config.py face_utils.py facial_real.py banco_facial.py integracao_firebase.py catraca_firebase.py baixar_modelo.py registro.py destravamento.py
+#      python -m py_compile config.py face_utils.py facial_real.py banco_facial.py hardware_pi.py integracao_firebase.py catraca_firebase.py baixar_modelo.py registro.py destravamento.py

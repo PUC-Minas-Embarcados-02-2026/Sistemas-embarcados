@@ -7,4 +7,7 @@ firebase-admin==6.6.0
 google-cloud-firestore==2.19.0
 protobuf==4.25.9
 grpcio-status==1.62.3
-pyserial>=3.5
+
+# Na Raspberry Pi 5 (Linux ARM), instale também para acionar Servo, LCD I2C e RFID SPI:
+#   sudo apt install -y python3-lgpio python3-smbus i2c-tools
+#   pip install gpiozero rpi-lgpio RPLCD smbus2 mfrc522 spidev

@@ -44,7 +44,7 @@ class _TelaMeuCadastroState extends State<TelaMeuCadastro>
   late final DocumentReference<Map<String, dynamic>> _documento;
   late final Stream<DocumentSnapshot<Map<String, dynamic>>> _alteracoes;
   late final AnimationController _giro;
-  late final Animation<double> _giroCurva;
+  late final CurvedAnimation _giroCurva;
   bool _ocupado = false;
   bool _virado = false;
   Completer<void>? _sessaoCartao;
@@ -73,6 +73,7 @@ class _TelaMeuCadastroState extends State<TelaMeuCadastro>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _encerrarSessao();
+    _giroCurva.dispose();
     _giro.dispose();
     super.dispose();
   }
@@ -207,9 +208,14 @@ class _TelaMeuCadastroState extends State<TelaMeuCadastro>
       );
       await sessao.future.timeout(
         const Duration(seconds: 25),
-        onTimeout: () {},
+        onTimeout: () {
+          if (mounted && !sessao.isCompleted) {
+            setState(() {
+              _mensagemCartao = 'Tempo encerrado. Abra o cartão novamente.';
+            });
+          }
+        },
       );
-      if (mounted && !sessao.isCompleted) _fecharCartao();
     } on PlatformException catch (erro) {
       if (mounted && !sessao.isCompleted) {
         setState(() => _mensagemCartao = erro.message ?? 'NFC indisponível.');
@@ -224,6 +230,8 @@ class _TelaMeuCadastroState extends State<TelaMeuCadastro>
     } finally {
       try {
         if (cartaoAtivo) await _nfcService.encerrarCartao();
+      } catch (erro) {
+        debugPrint('Falha ao encerrar o cartão NFC: ${erro.runtimeType}');
       } finally {
         _sessaoCartao = null;
         if (mounted) setState(() => _ocupado = false);

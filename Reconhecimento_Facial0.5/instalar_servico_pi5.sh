@@ -75,7 +75,7 @@ fi
 
 # Garante permissões de hardware (câmera, GPIO, I2C, SPI) para o usuário do serviço
 GRUPOS_ATIVOS=()
-for grupo in video gpio i2c spi; do
+for grupo in video gpio i2c spi dialout; do
   if getent group "${grupo}" >/dev/null 2>&1; then
     usermod -aG "${grupo}" "${USUARIO}"
     GRUPOS_ATIVOS+=("${grupo}")

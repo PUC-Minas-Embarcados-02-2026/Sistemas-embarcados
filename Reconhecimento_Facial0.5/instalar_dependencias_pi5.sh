@@ -5,7 +5,7 @@
 #
 # Compatível com Raspberry Pi OS Bookworm (Python 3.11) e Trixie (Python 3.13):
 # quando o Python do sistema não for 3.11/3.12, baixa automaticamente um Python 3.12
-# pré-compilado via uv para a .venv (exigido por numpy==1.26.4 e mediapipe==0.10.21).
+# pré-compilado via uv para a .venv (exigido por numpy==1.26.4 e mediapipe==0.10.18).
 #
 # Sem dependências de servo motor (gpiozero), testes (pytest) ou API auxiliar (flask/pyserial).
 #
@@ -61,7 +61,7 @@ if [[ "${PY_VER}" == "3.11" || "${PY_VER}" == "3.12" ]]; then
   USAR_PYTHON_SISTEMA=1
 else
   echo "  Python ${PY_VER} detectado (ex.: Raspberry Pi OS Trixie)."
-  echo "  numpy==1.26.4 e mediapipe==0.10.21 exigem Python 3.11 ou 3.12."
+  echo "  numpy==1.26.4 e mediapipe==0.10.18 exigem Python 3.11 ou 3.12."
   echo "  O script criará a .venv automaticamente com Python 3.12 via uv."
 fi
 
@@ -129,7 +129,7 @@ fi
 modprobe i2c-dev 2>/dev/null || true
 
 # Permissões de hardware para o usuário (câmera, GPIO, I2C, SPI)
-for grupo in video gpio i2c spi; do
+for grupo in video gpio i2c spi dialout; do
   if getent group "${grupo}" >/dev/null 2>&1; then
     usermod -aG "${grupo}" "${USUARIO}"
   fi

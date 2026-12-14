@@ -1,8 +1,9 @@
 """Contrato Firebase comum ao processador de cadastro e à catraca."""
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from hashlib import sha256
 from pathlib import Path
 import os
+import re
 
 import firebase_admin
 from firebase_admin import credentials, firestore
@@ -177,3 +178,60 @@ def registrar_decisao_rfid(db, uid, dispositivo_id, acionamento_fisico=False, ag
         'acionamentoFisico': bool(acionamento_fisico),
     })
     return autorizado, pessoa
+
+
+def registrar_decisao_nfc(db, passe, dispositivo_id, acionamento_fisico=False, agora=None):
+    """Valida e consome passe temporário em 'passesNfc' (NFC HCE) e registra em 'acessos'."""
+    codigo = str(passe or '').strip().lower()
+    formato_valido = bool(re.fullmatch(r'[0-9a-f]{32}', codigo))
+
+    @firestore.transactional
+    def gravar(transacao):
+        autorizado = False
+        pessoa = None
+
+        if formato_valido:
+            resultados = list(
+                db.collection('passesNfc')
+                .where('passe', '==', codigo)
+                .limit(2)
+                .get(transaction=transacao)
+            )
+            if len(resultados) == 1:
+                doc_passe = resultados[0]
+                dados_passe = doc_passe.to_dict() or {}
+                emitido_em = dados_passe.get('emitidoEm')
+                referencia_tempo = getattr(doc_passe, 'read_time', None) or agora or datetime.now(timezone.utc)
+                if (
+                    isinstance(emitido_em, datetime)
+                    and emitido_em.tzinfo is not None
+                    and timedelta(0) <= (referencia_tempo - emitido_em) < timedelta(seconds=30)
+                ):
+                    doc_usuario = db.collection('usuarios').document(doc_passe.id).get(transaction=transacao)
+                    usuario = doc_usuario.to_dict() or {} if getattr(doc_usuario, 'exists', True) else {}
+                    if (
+                        usuario.get('nfcAutorizado') is True
+                        and usuario.get('cadastroConcluido') is True
+                        and usuario.get('facialStatus') == 'pronto'
+                    ):
+                        transacao.delete(doc_passe.reference)
+                        autorizado = True
+                        pessoa = {
+                            'id': doc_passe.id,
+                            'colecao': 'usuarios',
+                            'nome': usuario.get('nome', 'Usuário'),
+                            'perfil': usuario.get('perfil'),
+                        }
+
+        transacao.set(db.collection('acessos').document(), {
+            'usuarioId': pessoa['id'] if autorizado else None,
+            'nome': pessoa['nome'] if autorizado else None,
+            'perfil': pessoa['perfil'] if autorizado else None,
+            'metodo': 'nfc', 'autorizado': autorizado,
+            'dispositivoId': dispositivo_id, 'dataHora': firestore.SERVER_TIMESTAMP,
+            'modo': 'producao' if acionamento_fisico else 'demonstracao',
+            'acionamentoFisico': bool(acionamento_fisico),
+        })
+        return autorizado, pessoa
+
+    return gravar(db.transaction())

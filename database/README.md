@@ -4,7 +4,7 @@ Esta pasta contém a camada de integração entre o sistema de controle de acess
 
 O projeto faz parte do trabalho da disciplina de **Sistemas Embarcados** e possui como sistema central um **Raspberry Pi 5**, responsável pela catraca/totem. O sistema utilizará reconhecimento facial e RFID (RC522) como métodos de identificação.
 
-> Neste momento, a integração física com o Raspberry Pi e com o leitor RC522 ainda não foi realizada. Os testes atuais utilizam UIDs RFID simulados.
+> **Nota (Versão Final na Raspberry Pi 5):** Na Raspberry Pi 5, a leitura e validação de cartões RFID físicos (`usuarios`/`visitantes`) e celulares NFC HCE (`passesNfc`) já rodam diretamente em [`Reconhecimento_Facial0.5/catraca_firebase.py`](../Reconhecimento_Facial0.5/catraca_firebase.py) via SPI0. Os scripts desta pasta (`api.py` e `nfc_serial.py`) servem como utilitários/integração auxiliar para testes HTTP ou leitor serial externo.
 
 ---
 
@@ -44,8 +44,10 @@ database/
 ├── rfid_service.py
 ├── acesso_service.py
 ├── api.py
+├── nfc_serial.py
 ├── teste_conexao.py
 ├── teste_rfid.py
+├── teste_visitante_cartao.py
 └── README.md
 ```
 
@@ -113,6 +115,10 @@ Um RFID não cadastrado retorna:
 ```
 
 As duas situações são registradas na coleção `acessos`.
+
+### `nfc_serial.py`
+
+Validador opcional via porta serial (para uso com leitor NFC externo via USB, como ESP32) que recebe comandos `NFC VALIDAR <passe32hex>`, consome o passe temporário em `passesNfc` no Firestore e responde `NFC OK`/`NFC NEGADO`. Requer `pyserial` (`pip install pyserial`).
 
 ### `teste_conexao.py`
 

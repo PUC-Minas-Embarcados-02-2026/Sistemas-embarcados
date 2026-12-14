@@ -25,9 +25,19 @@ from banco_facial import (
     candidato,
     processar_documento,
     registrar_decisao,
+    registrar_decisao_nfc,
     registrar_decisao_rfid,
 )
-from hardware_pi import HardwareCatraca, _uid_bytes_para_hex, _limpar_ascii
+from hardware_pi import (
+    HardwareCatraca,
+    LeitorRFIDPi,
+    _APDU_LER_PASSE_NFC,
+    _APDU_SELECIONAR_NFC,
+    _calcular_crc_a,
+    _ler_passe_isodep,
+    _limpar_ascii,
+    _uid_bytes_para_hex,
+)
 from catraca_firebase import deve_rodar_sem_janela
 
 
@@ -253,12 +263,13 @@ def test_decisao_do_visitante_revalida_validade_e_registra_perfil(monkeypatch):
 
 def test_validar_rosto_aceita_rosto_frontal_nitido_sem_acessorios():
     validar_rosto(rosto_sintetico(), modo='registro', verificar_acessorios=True)
+    validar_rosto(rosto_sintetico(proporcao_olhos=0.30), modo='registro', verificar_acessorios=True)
     validar_rosto(rosto_sintetico(), modo='destravamento', verificar_acessorios=False)
 
 
 @pytest.mark.parametrize('campo,valor,trecho', [
     ('proporcao_olhos', 0.05, 'Aproxime-se'),
-    ('proporcao_olhos', 0.30, 'Afaste-se'),
+    ('proporcao_olhos', 0.40, 'Afaste-se'),
     ('yaw', 0.25, 'frente'),
     ('pitch', 0.30, 'reta'),
     ('nitidez', 10.0, 'borrada'),
@@ -354,3 +365,129 @@ def test_modo_headless_automatico_sem_display(monkeypatch):
     assert deve_rodar_sem_janela(False, False) is True
     monkeypatch.setenv('DISPLAY', ':0')
     assert deve_rodar_sem_janela(False, False) is False
+
+
+def test_crc_a_e_protocolo_isodep_nfc():
+    # RATS (0xE0 0x50) tem CRC_A padrão ISO/IEC 14443-3A = (0xBC, 0xA5)
+    assert _calcular_crc_a(b'\xE0\x50') == (0xBC, 0xA5)
+
+    passe_bytes = bytes(range(16))
+    chamadas = []
+
+    def trocar_fake(_leitor, quadro):
+        chamadas.append(quadro)
+        if quadro == b'\xE0\x50':
+            # ATS válido: TL=5, T0=0x75 (FSCI=5, TA+TB+TC presentes), TA=0, TB=0x01 (SFGI=1), TC=0
+            return bytes([5, 0x75, 0x00, 0x01, 0x00])
+        if quadro == bytes([0x02]) + _APDU_SELECIONAR_NFC:
+            return bytes([0xF2, 0x01])  # Pede WTX primeiro
+        if quadro == bytes([0xF2, 0x01]):
+            return bytes([0x02, 0x90, 0x00])
+        if quadro == bytes([0x03]) + _APDU_LER_PASSE_NFC:
+            return bytes([0x03]) + passe_bytes + bytes([0x90, 0x00])
+        return None
+
+    dormiu = []
+    passe = _ler_passe_isodep(None, trocar_quadro=trocar_fake, dormir=dormiu.append)
+    assert passe == passe_bytes.hex()
+    assert len(dormiu) == 1 and dormiu[0] > 0
+    assert len(chamadas) == 4
+
+
+def test_leitor_rfid_usa_pin_mode_bcm(monkeypatch):
+    capturado = {}
+
+    class MFRC522Fake:
+        def __init__(self, **kwargs):
+            capturado.update(kwargs)
+
+    gpio_fake = SimpleNamespace(BCM=11, BOARD=10)
+    rpi_fake = SimpleNamespace(GPIO=gpio_fake)
+    monkeypatch.setitem(sys.modules, 'RPi', rpi_fake)
+    monkeypatch.setitem(sys.modules, 'RPi.GPIO', gpio_fake)
+    monkeypatch.setitem(sys.modules, 'mfrc522', SimpleNamespace(MFRC522=MFRC522Fake))
+
+    leitor = LeitorRFIDPi(simular=False)
+    assert leitor.ativo is True
+    assert capturado['pin_mode'] == 11
+    assert capturado['pin_rst'] == 25
+    leitor.fechar()
+
+
+def test_nfc_valida_e_consome_passe_transacional(monkeypatch):
+    agora = datetime.now(timezone.utc)
+    passe_ok = '0123456789abcdef0123456789abcdef'
+    passe_exp = 'fedcba9876543210fedcba9876543210'
+    passes = {
+        'u-1': {'passe': passe_ok, 'emitidoEm': agora - timedelta(seconds=5)},
+        'u-2': {'passe': passe_exp, 'emitidoEm': agora - timedelta(seconds=45)},
+    }
+    usuarios = {
+        'u-1': {
+            'nome': 'Ana', 'perfil': 'aluno',
+            'nfcAutorizado': True, 'cadastroConcluido': True, 'facialStatus': 'pronto',
+        },
+        'u-2': {
+            'nome': 'Bruno', 'perfil': 'aluno',
+            'nfcAutorizado': True, 'cadastroConcluido': True, 'facialStatus': 'pronto',
+        },
+    }
+    deletados = []
+    acessos = []
+    monkeypatch.setattr(firestore, 'transactional', lambda funcao: funcao)
+
+    class QueryFake:
+        def __init__(self, codigo):
+            self._codigo = codigo
+        def limit(self, _n):
+            return self
+        def get(self, transaction=None):
+            encontrados = []
+            for uid, dados in passes.items():
+                if dados.get('passe') == self._codigo:
+                    encontrados.append(SimpleNamespace(
+                        id=uid,
+                        reference=f'passesNfc/{uid}',
+                        read_time=agora,
+                        to_dict=lambda d=dados: d,
+                    ))
+            return encontrados
+
+    class ColecaoFake:
+        def __init__(self, nome):
+            self._nome = nome
+        def where(self, _campo, _op, valor):
+            return QueryFake(valor)
+        def document(self, doc_id=None):
+            if self._nome == 'usuarios':
+                dados = usuarios.get(doc_id)
+                doc = SimpleNamespace(
+                    id=doc_id,
+                    exists=dados is not None,
+                    to_dict=lambda d=dados: d,
+                )
+                return SimpleNamespace(get=lambda transaction=None: doc)
+            return SimpleNamespace()
+
+    transacao = SimpleNamespace(
+        delete=lambda ref: (deletados.append(ref), passes.pop(ref.split('/')[-1], None)),
+        set=lambda _ref, dados: acessos.append(dados),
+    )
+    db = SimpleNamespace(collection=lambda nome: ColecaoFake(nome), transaction=lambda: transacao)
+
+    ok, pessoa = registrar_decisao_nfc(db, passe_ok, 'raspberry_pi_5', acionamento_fisico=True, agora=agora)
+    assert ok is True and pessoa['id'] == 'u-1' and pessoa['nome'] == 'Ana'
+    assert deletados == ['passesNfc/u-1']
+    assert acessos[-1]['metodo'] == 'nfc' and acessos[-1]['autorizado'] is True
+
+    # Reuso do mesmo passe já consumido deve ser negado
+    ok_reuso, _ = registrar_decisao_nfc(db, passe_ok, 'raspberry_pi_5', agora=agora)
+    assert ok_reuso is False
+
+    # Passe expirado (>30s) deve ser negado
+    ok_exp, _ = registrar_decisao_nfc(db, passe_exp, 'raspberry_pi_5', agora=agora)
+    assert ok_exp is False
+
+    # Formato inválido deve ser negado
+    ok_inv, _ = registrar_decisao_nfc(db, 'invalido', 'raspberry_pi_5', agora=agora)
+    assert ok_inv is False

@@ -2,7 +2,7 @@
 
 Fluxo na Raspberry Pi 5:
   - Webcam -> filtros de qualidade v0.5 -> ONNX -> Firebase (usuarios/visitantes)
-  - Leitura contínua do RFID MFRC522 (SPI0) -> Firebase
+  - Leitura contínua do MFRC522 (SPI0): cartão RFID físico (UID) e celular NFC (HCE / passesNfc)
   - Acionamento direto do Display LCD 16x2 I2C (PCF8574T) e do Servo Motor (GPIO/lgpio)
 
 Projetado para rodar via systemd no boot da Pi 5 sem login (com reconexão
@@ -19,7 +19,13 @@ from threading import Lock
 import cv2
 
 import config
-from banco_facial import candidato, conectar, registrar_decisao, registrar_decisao_rfid
+from banco_facial import (
+    candidato,
+    conectar,
+    registrar_decisao,
+    registrar_decisao_nfc,
+    registrar_decisao_rfid,
+)
 from facial_real import FotoInvalida, MotorFacial, identificar
 from hardware_pi import HardwareCatraca
 
@@ -88,6 +94,10 @@ def main():
         while executando and db is None:
             try:
                 db = conectar()
+            except FileNotFoundError as erro:
+                print(f'[FIREBASE] {erro}')
+                hw.display.exibir('Erro Firebase', 'Falta credencial')
+                time.sleep(5)
             except Exception as erro:
                 print(f'[FIREBASE] Aguardando conexão ({type(erro).__name__}: {erro})...')
                 hw.display.exibir('Conectando...', 'Sem internet')
@@ -142,33 +152,44 @@ def main():
                     hw.display.mostrar_padrao()
                 continue
 
-            # Leitura contínua do RFID MFRC522 direto na Raspberry Pi 5 (SPI0)
-            uid = hw.ler_rfid()
-            if uid is not None:
+            # Leitura contínua do MFRC522 (SPI0): cartão RFID físico ou celular Android (NFC HCE)
+            credencial = hw.ler_credencial()
+            if credencial is not None:
+                tipo_cred, valor_cred = credencial
                 try:
-                    liberado_rfid, pessoa_rfid = registrar_decisao_rfid(
-                        db, uid, args.dispositivo, acionamento_fisico=hw.acionamento_fisico
-                    )
+                    if tipo_cred == 'nfc':
+                        liberado_cred, pessoa_cred = registrar_decisao_nfc(
+                            db, valor_cred, args.dispositivo, acionamento_fisico=hw.acionamento_fisico
+                        )
+                    else:
+                        liberado_cred, pessoa_cred = registrar_decisao_rfid(
+                            db, valor_cred, args.dispositivo, acionamento_fisico=hw.acionamento_fisico
+                        )
                 except Exception as erro:
-                    print(f'[RFID] Falha Firebase ({type(erro).__name__}); acesso não liberado.')
+                    print(f'[{tipo_cred.upper()}] Falha Firebase ({type(erro).__name__}); acesso não liberado.')
                     hw.negar_acesso('Erro conexao')
                 else:
-                    if liberado_rfid and pessoa_rfid:
-                        hw.liberar_acesso(pessoa_rfid['nome'], via='rfid')
-                        msg_rfid = f"Bem-vindo, {pessoa_rfid['nome']} (RFID)!"
-                        cor_rfid = (0, 200, 0)
+                    if liberado_cred and pessoa_cred:
+                        hw.liberar_acesso(pessoa_cred['nome'], via=tipo_cred)
+                        msg_cred = f"Bem-vindo, {pessoa_cred['nome']} ({tipo_cred.upper()})!"
+                        cor_cred = (0, 200, 0)
                     else:
-                        hw.negar_acesso('Cartao invalido')
-                        msg_rfid = f'RFID nao autorizado ({uid})'
-                        cor_rfid = (0, 0, 255)
+                        motivo_lcd = 'Passe invalido' if tipo_cred == 'nfc' else 'Cartao invalido'
+                        hw.negar_acesso(motivo_lcd)
+                        msg_cred = (
+                            'Passe NFC nao autorizado'
+                            if tipo_cred == 'nfc'
+                            else f'RFID nao autorizado ({valor_cred})'
+                        )
+                        cor_cred = (0, 0, 255)
                     if not sem_janela:
-                        msg_ascii = unicodedata.normalize('NFKD', msg_rfid).encode('ascii', 'ignore').decode()
+                        msg_ascii = unicodedata.normalize('NFKD', msg_cred).encode('ascii', 'ignore').decode()
                         for _ in range(30):
                             ok_f, f = cap.read()
                             if not ok_f:
                                 break
                             cv2.putText(f, msg_ascii[:85], (10, 30),
-                                        cv2.FONT_HERSHEY_SIMPLEX, 0.7, cor_rfid, 2)
+                                        cv2.FONT_HERSHEY_SIMPLEX, 0.7, cor_cred, 2)
                             cv2.imshow('PUC Access - Catraca Pi 5', f)
                             cv2.waitKey(1)
                         for _ in range(5):

@@ -3,7 +3,7 @@
 **Integração real com app/Firebase + qualidade v0.5 + hardware direto na Raspberry Pi 5 (sem Arduino):**
 - Execute `baixar_modelo.py` (uma vez) para baixar o reconhecedor InsightFace ONNX (`w600k_mbf.onnx`).
 - Execute `integracao_firebase.py` para validar fotos do app com os filtros da v0.5 (distância entre olhos, pose, nitidez e acessórios) e gerar embeddings no Firestore.
-- Execute `catraca_firebase.py` para reconhecer pela webcam (com filtros de qualidade da v0.5) e controlar **diretamente na Raspberry Pi 5** o **servo motor** (GPIO/lgpio), o **display LCD 16x2 I2C** (PCF8574T) e o **leitor RFID MFRC522** (SPI0).
+- Execute `catraca_firebase.py` para reconhecer pela webcam (com filtros de qualidade da v0.5) e controlar **diretamente na Raspberry Pi 5** o **servo motor** (GPIO/lgpio), o **display LCD 16x2 I2C** (PCF8574T) e o **leitor RFID/NFC MFRC522** (SPI0 — cartões RFID físicos por UID e celulares Android via NFC HCE / `passesNfc`).
 - Veja também [ENTREGA_FACIAL.md](../ENTREGA_FACIAL.md) para o roteiro completo da integração com Firebase.
 
 Protótipo do trabalho da disciplina de Sistemas Embarcados (catraca/totem com
@@ -14,12 +14,12 @@ acessórios) e destravamento da catraca (facial + RFID simultâneo).
 ## Estrutura
 
 - `config.py` — limiares, caminhos e pinagem da Raspberry Pi 5 (Servo, LCD I2C e RFID SPI)
-- `hardware_pi.py` — controle direto na Raspberry Pi 5: Servo (`gpiozero`/`lgpio`), LCD 16x2 I2C (`RPLCD`/`smbus2`) e RFID MFRC522 (`mfrc522`/`spidev`), com modo simulado automático no PC
+- `hardware_pi.py` — controle direto na Raspberry Pi 5: Servo (`gpiozero`/`lgpio`), LCD 16x2 I2C (`RPLCD`/`smbus2`) e leitor MFRC522 (`mfrc522`/`spidev` em modo `GPIO.BCM`) para cartões RFID físicos e NFC HCE (ISO-DEP) do celular, com modo simulado automático no PC
 - `face_utils.py` — detecção de rostos, distância (entre olhos), pose (`yaw`/`pitch`), nitidez (Laplaciano) e heurísticas de acessórios (óculos por bordas Sobel, máscara por variância de `z`) via MediaPipe Face Landmarker
 - `facial_real.py` — motor unificado (MediaPipe + filtros da v0.5 + alinhamento ArcFace + InsightFace ONNX `w600k_mbf.onnx` 512d) usado na integração Firebase
-- `banco_facial.py` — contrato Firestore para `usuarios`, `visitantes` (facial e cartão RFID) e registro transacional em `acessos`
+- `banco_facial.py` — contrato Firestore para `usuarios`, `visitantes` (facial e cartão RFID), passes temporários `passesNfc` (NFC HCE) e registro transacional em `acessos`
 - `integracao_firebase.py` — escuta fotos do app no Firestore, aplica os filtros de qualidade/acessórios e grava o embedding ONNX
-- `catraca_firebase.py` — catraca integrada na Pi 5 (modo contínuo 24/7 headless): webcam + filtros v0.5 + ONNX + Firebase + Servo + LCD + RFID simultâneo, com reconexão automática de rede/câmera
+- `catraca_firebase.py` — catraca integrada na Pi 5 (modo contínuo 24/7 headless): webcam + filtros v0.5 + ONNX + Firebase + Servo + LCD + RFID/NFC simultâneo, com reconexão automática de rede/câmera
 - `instalar_servico_pi5.sh` — instala os dois serviços `systemd` (`catraca.service` e `integracao-facial.service`) para iniciar automaticamente no boot da Raspberry Pi 5, sem necessidade de login
 - `baixar_modelo.py` — baixa e valida por SHA-256 o modelo `modelos/w600k_mbf.onnx`
 - `requirements.txt` — dependências Python (versões pinadas) e instruções para os drivers da Pi 5
@@ -37,17 +37,25 @@ acessórios) e destravamento da catraca (facial + RFID simultâneo).
 
 ## Como rodar (Raspberry Pi 5 + Firebase + ONNX)
 
+Na **Raspberry Pi 5**, habilite I2C/SPI (`sudo raspi-config`), instale os pacotes de sistema e crie a `.venv` com `--system-site-packages` (para enxergar `python3-lgpio` e `python3-smbus` do `apt`):
+
+```bash
+sudo apt update
+sudo apt install -y python3-lgpio python3-rpi-lgpio python3-smbus i2c-tools swig liblgpio-dev
+python3 -m venv --system-site-packages .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+pip install gpiozero rpi-lgpio RPLCD smbus2 mfrc522 spidev
+python baixar_modelo.py
+```
+
+Para testes em **PC/Windows** (modo simulado de hardware):
+
 ```bash
 python -m venv .venv
 source .venv/bin/activate        # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
 python baixar_modelo.py
-```
-
-Na **Raspberry Pi 5**, instale também os drivers de hardware:
-```bash
-sudo apt install -y python3-lgpio python3-smbus i2c-tools
-pip install gpiozero rpi-lgpio RPLCD smbus2 mfrc522 spidev
 ```
 
 O arquivo `face_landmarker.task` (MediaPipe) já está nesta pasta e o `baixar_modelo.py`
@@ -105,7 +113,7 @@ ou comparar embeddings:
 
 | Critério | Como é medido | Registro | Destravamento |
 |---|---|---|---|
-| Distância | distância entre os olhos / largura do frame | 0.10 – 0.20 | 0.09 – 0.22 |
+| Distância | distância entre os olhos / largura do frame | 0.10 – 0.36 | 0.09 – 0.22 |
 | Pose | yaw e pitch (0 = frontal) | yaw 0.08 / pitch 0.12 | yaw 0.14 / pitch 0.20 |
 | Nitidez | variância do Laplaciano (recorte 112x112) | ≥ 60 | ≥ 30 |
 | Acessórios | óculos e máscara | checado | não checado |
@@ -138,5 +146,5 @@ ajuste os limiares em `config.py`.
 
 Este módulo já unifica o **fluxo completo de software e hardware na Raspberry Pi 5**:
 app mobile → Firestore → validação de qualidade/acessórios (v0.5) → embedding ONNX
-(`w600k_mbf.onnx`) → matching em tempo real (`usuarios` e `visitantes`, facial e RFID) →
-registro em `acessos` + acionamento direto de Servo, Display LCD I2C e RFID SPI.
+(`w600k_mbf.onnx`) → matching em tempo real (`usuarios`, `visitantes` e `passesNfc`, facial/RFID/NFC) →
+registro em `acessos` + acionamento direto de Servo, Display LCD I2C e RFID/NFC SPI.

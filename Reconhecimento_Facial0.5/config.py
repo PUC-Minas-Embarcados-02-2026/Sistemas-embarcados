@@ -9,7 +9,7 @@ from pathlib import Path
 # da largura do frame. Mais estável que a bounding box, pois varia pouco com a pose.
 # REGISTRO (fotos enviadas pelo app): faixa mais rigorosa.
 REGISTRO_DIST_OLHOS_MIN = 0.10  # abaixo -> longe demais
-REGISTRO_DIST_OLHOS_MAX = 0.20  # acima  -> perto demais
+REGISTRO_DIST_OLHOS_MAX = 0.36  # acima  -> perto demais
 # DESTRAVAMENTO (webcam da catraca): faixa mais tolerante.
 DESTRAVAMENTO_DIST_OLHOS_MIN = 0.09
 DESTRAVAMENTO_DIST_OLHOS_MAX = 0.22

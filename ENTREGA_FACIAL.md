@@ -1,5 +1,7 @@
 # Integração facial — entrega de 3 de novembro de 2026
 
+> **Nota (Versão Final):** Este documento descreve a entrega histórica inicial. Na versão atual, a pasta do módulo facial é **`Reconhecimento_Facial0.5/`** (e não `Reconhecimento_Facial0.3/`), as dependências estão unificadas em **`Reconhecimento_Facial0.5/requirements.txt`**, e o acionamento real de Servo, LCD e RFID/NFC na Raspberry Pi 5 está documentado em [Reconhecimento_Facial0.5/README.md](Reconhecimento_Facial0.5/README.md).
+
 ## O que esta atualização conecta
 
 O app Flutter envia a foto para `usuarios` no Firestore. O processo

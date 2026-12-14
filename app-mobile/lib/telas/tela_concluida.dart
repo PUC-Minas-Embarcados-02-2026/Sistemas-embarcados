@@ -1,130 +1,62 @@
 import 'package:flutter/material.dart';
 
+import '../componentes/carteira_visual.dart';
+
 import '../componentes/botao_sair.dart';
 
 class TelaConcluida extends StatelessWidget {
   const TelaConcluida({super.key, required this.aoSair});
   final Future<void> Function() aoSair;
 
-  static const Color azulPrincipal = Color(0xFF0B4F8A);
-  static const Color fundo = Color(0xFFF7FAFC);
-  static const Color textoPrincipal = Color(0xFF1F2937);
-  static const Color textoSecundario = Color(0xFF6B7280);
-
   @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: fundo,
-      body: SafeArea(
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(
+      title: const MarcaCampus(),
+      actions: [BotaoSair(aoSair: aoSair)],
+    ),
+    body: SafeArea(
+      child: Center(
         child: SingleChildScrollView(
-          padding: const EdgeInsets.symmetric(horizontal: 24),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const SizedBox(height: 72),
-
-              // Ícone de sucesso
-              Container(
-                width: 96,
-                height: 96,
-                decoration: const BoxDecoration(
-                  color: Color(0xFFE9F7F0),
-                  shape: BoxShape.circle,
-                ),
-                alignment: Alignment.center,
-                child: Container(
-                  width: 64,
-                  height: 64,
-                  decoration: const BoxDecoration(
-                    color: Color(0xFF1F9D62),
-                    shape: BoxShape.circle,
-                  ),
-                  child: const Icon(
+          padding: const EdgeInsets.all(24),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 342),
+            child: Column(
+              children: [
+                const EtapaCadastro(3, 'CONCLUSÃO'),
+                const SizedBox(height: 58),
+                const CircleAvatar(
+                  radius: 65,
+                  backgroundColor: CoresCampus.menta,
+                  child: Icon(
                     Icons.check_rounded,
-                    color: Colors.white,
-                    size: 38,
+                    size: 58,
+                    color: CoresCampus.noite,
                   ),
                 ),
-              ),
-
-              const SizedBox(height: 20),
-
-              SizedBox(
-                width: double.infinity,
-                child: Column(
-                  children: [
-                    const Text(
-                      'Cadastro realizado\ncom sucesso',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        color: textoPrincipal,
-                        fontSize: 28,
-                        fontWeight: FontWeight.w700,
-                        height: 1.4,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    const Text(
-                      'Seu registro foi concluído e seus dados foram '
-                      'vinculados ao sistema de acesso.',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        color: textoSecundario,
-                        fontSize: 14,
-                        fontWeight: FontWeight.w400,
-                        height: 1.4,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-
-              const SizedBox(height: 123),
-
-              BotaoSair(aoSair: aoSair),
-              const SizedBox(height: 12),
-
-              // Botão Atualizar cadastro
-              SizedBox(
-                width: double.infinity,
-                height: 52,
-                child: OutlinedButton(
-                  onPressed: () {
-                    Navigator.of(context).pop();
-                  },
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: azulPrincipal,
-                    backgroundColor: Colors.white,
-                    side: const BorderSide(color: azulPrincipal, width: 1.5),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                  ),
-                  child: const Text(
-                    'Atualizar cadastro',
-                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
-                  ),
-                ),
-              ),
-
-              const SizedBox(height: 12),
-
-              const SizedBox(
-                width: double.infinity,
-                child: Text(
-                  'Você poderá atualizar seus dados novamente quando precisar.',
+                const SizedBox(height: 32),
+                const Text(
+                  'Cadastro realizado com sucesso',
                   textAlign: TextAlign.center,
-                  style: TextStyle(
-                    color: textoSecundario,
-                    fontSize: 11,
-                    height: 1.4,
-                  ),
+                  style: tituloCampus,
                 ),
-              ),
-            ],
+                const SizedBox(height: 12),
+                const Text(
+                  'Seu registro foi concluído e seus dados foram vinculados ao sistema de acesso.',
+                  textAlign: TextAlign.center,
+                ),
+                const SizedBox(height: 48),
+                FilledButton(
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size(double.infinity, 54),
+                  ),
+                  onPressed: () => Navigator.of(context).pop(),
+                  child: const Text('Abrir minha carteira'),
+                ),
+              ],
+            ),
           ),
         ),
       ),
-    );
-  }
+    ),
+  );
 }

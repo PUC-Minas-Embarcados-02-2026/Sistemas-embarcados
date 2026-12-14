@@ -36,23 +36,23 @@ Para detecção de rosto + landmarks + heurísticas (distância, acessórios),
 usamos **MediaPipe Face Landmarker**, pois roda nativamente em Android/iOS e
 em Python (Pi) sem reconversão.
 
-## Estado atual do código (pasta `reconhecimento_facial/`)
+## Estado atual do código (pasta `Reconhecimento_Facial0.5/`)
 
-Este é um **protótipo validador de pipeline**, não a entrega final. Arquivos:
+Versão integrada para **Raspberry Pi 5 + Firebase + App Mobile**. Arquivos:
 
 | Arquivo | Papel |
 |---|---|
-| `config.py` | Limiares, caminhos e pinagem direta da Raspberry Pi 5 (Servo, LCD I2C e RFID SPI) |
-| `hardware_pi.py` | Controle direto na Raspberry Pi 5: Servo (`gpiozero`/`lgpio`), LCD 16x2 I2C (`RPLCD`/`smbus2`) e RFID MFRC522 (`mfrc522`/`spidev`), com fallback simulado no PC |
+| `config.py` | Limiares (incluindo `REGISTRO_DIST_OLHOS_MAX = 0.36`), caminhos e pinagem direta da Raspberry Pi 5 (Servo, LCD I2C e RFID/NFC SPI) |
+| `hardware_pi.py` | Controle direto na Raspberry Pi 5: Servo (`gpiozero`/`lgpio`), LCD 16x2 I2C (`RPLCD`/`smbus2`) e MFRC522 (`mfrc522`/`spidev` em modo `GPIO.BCM`) com leitura de cartões RFID (UID) e celulares Android via NFC HCE (ISO-DEP), com fallback simulado no PC |
 | `face_utils.py` | Wrapper do MediaPipe: detecção multi-rosto (`detectar_rostos`), distância (entre olhos), pose (yaw/pitch), nitidez e heurísticas de acessórios (óculos por bordas Sobel, máscara por variância de z) |
 | `facial_real.py` | Motor real ONNX (`w600k_mbf.onnx` / InsightFace `buffalo_sc`, 512d) integrado com os filtros de qualidade e acessórios da v0.5 |
-| `banco_facial.py` | Contrato Firestore (`usuarios`, `visitantes` facial/RFID, `acessos`) com revalidação transacional |
+| `banco_facial.py` | Contrato Firestore (`usuarios`, `visitantes` facial/RFID, `passesNfc` HCE e `acessos`) com revalidação e consumo transacional |
 | `integracao_firebase.py` | Listener do Firestore que valida fotos do app (com filtros da v0.5) e grava o embedding ONNX |
-| `catraca_firebase.py` | Catraca integrada na Pi 5 (24/7 headless): webcam + filtros v0.5 + ONNX + Firebase + Servo + LCD + RFID simultâneo, com reconexão automática |
+| `catraca_firebase.py` | Catraca integrada na Pi 5 (24/7 headless): webcam + filtros v0.5 + ONNX + Firebase + Servo + LCD + RFID/NFC simultâneo, com reconexão automática |
 | `instalar_servico_pi5.sh` | Instala os serviços `systemd` (`catraca.service` e `integracao-facial.service`) no boot da Pi 5 sem login |
 | `baixar_modelo.py` | Baixa e valida (SHA-256) o modelo `modelos/w600k_mbf.onnx` |
 | `requirements.txt` | Dependências Python pinadas e passo a passo dos comandos de execução/instalação na Pi 5 |
-| `tests/test_integracao.py` | Testes automatizados (Firebase, visitantes, RFID no Firestore, alinhamento, filtros v0.5, headless e hardware simulado) |
+| `tests/test_integracao.py` | Testes automatizados (Firebase, visitantes, RFID, NFC HCE/`passesNfc`, alinhamento, filtros v0.5, headless e hardware simulado) |
 
 Todos os fluxos usam **InsightFace ONNX (`w600k_mbf.onnx`, 512d)** via `facial_real.py` e Firestore via `banco_facial.py`.
 
@@ -91,8 +91,9 @@ gerar/comparar embeddings:
   e `nitidez` para facilitar a calibração.
 
 O controle de hardware (servo motor via `gpiozero`/`lgpio`, display LCD 16x2
-I2C via `RPLCD`/`smbus2` e leitor RFID MFRC522 via `mfrc522`/`spidev`) está
-centralizado em `hardware_pi.py` diretamente na **Raspberry Pi 5** (sem Arduino),
+I2C via `RPLCD`/`smbus2` e leitor RFID/NFC MFRC522 via `mfrc522`/`spidev` em modo
+`GPIO.BCM`, suportando cartões físicos e celulares Android via NFC HCE / `passesNfc`)
+está centralizado em `hardware_pi.py` diretamente na **Raspberry Pi 5** (sem Arduino),
 com fallback automático para modo simulação quando executado em PC/Windows.
 
 ## Como executar
@@ -117,9 +118,7 @@ download do modelo ONNX, integração Firebase e catraca).
 - Terminologia: sempre "trabalho da disciplina", nunca "TCC".
 - Comentários e nomes de variáveis em português, consistente com o resto
   da documentação do projeto (`Fluxo_de_funcionamento`, `Componentes`, etc.).
-- Banco de dados do protótipo é JSON local por simplicidade — não sugerir
-  migração para um banco relacional a menos que o usuário peça, já que foge
-  do escopo de um protótipo de disciplina.
+- Banco de dados utilizado é o **Cloud Firestore** (`usuarios`, `visitantes`, `passesNfc` e `acessos`) via Firebase Admin SDK (`banco_facial.py`).
 - Câmera é acessada via OpenCV (`cv2.VideoCapture`) diretamente pela webcam
   local durante o desenvolvimento; no Pi final, o mesmo código deve
   funcionar trocando `CAMERA_INDEX` em `config.py`.

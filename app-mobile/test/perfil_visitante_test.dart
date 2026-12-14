@@ -1,13 +1,41 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:puc_access/componentes/seletor_perfil.dart';
 import 'package:puc_access/modelos/perfil.dart';
 import 'package:puc_access/modelos/visitante.dart';
 
+import 'package:puc_access/telas/tela_cadastro_visitante.dart';
+import 'package:puc_access/servicos/autenticacao_service.dart';
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  GoogleFonts.config.allowRuntimeFetching = false;
+
+  testWidgets('alternar a entrada do visitante preserva o nome e o código', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: TelaCadastroVisitante(
+          usuario: UsuarioAutenticado(uid: 'teste', email: 'teste@example.com'),
+          nomeFuncionario: 'Teste',
+        ),
+      ),
+    );
+    await tester.enterText(find.byType(TextField).first, 'Visitante de teste');
+    await tester.enterText(find.byType(TextField).last, 'B79F1415');
+    final facial = find.text('Usar reconhecimento facial');
+    await tester.ensureVisible(facial);
+    await tester.tap(facial);
+    await tester.pumpAndSettle();
+    expect(find.byType(CheckboxListTile), findsOneWidget);
+    expect(find.text('Capturar rosto'), findsOneWidget);
+    final cartao = find.text('Usar cartão de acesso');
+    await tester.ensureVisible(cartao);
+    await tester.tap(cartao);
+    await tester.pumpAndSettle();
+    expect(find.text('Visitante de teste'), findsOneWidget);
+    expect(find.text('B79F1415'), findsOneWidget);
+  });
 
   group('PerfilUsuario', () {
     test('reconhece os três perfis e ignora valores desconhecidos', () {
@@ -51,8 +79,14 @@ void main() {
     });
 
     test('7 e 30 dias somam os dias a partir de agora', () {
-      expect(ValidadeVisitante.seteDias.fim(agora), DateTime(2026, 12, 19, 10, 30));
-      expect(ValidadeVisitante.trintaDias.fim(agora), DateTime(2027, 1, 11, 10, 30));
+      expect(
+        ValidadeVisitante.seteDias.fim(agora),
+        DateTime(2026, 12, 19, 10, 30),
+      );
+      expect(
+        ValidadeVisitante.trintaDias.fim(agora),
+        DateTime(2027, 1, 11, 10, 30),
+      );
     });
 
     test('nenhuma opção passa do limite de 90 dias das regras', () {

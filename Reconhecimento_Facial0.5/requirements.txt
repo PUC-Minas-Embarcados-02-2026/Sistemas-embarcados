@@ -14,15 +14,24 @@ grpcio-status==1.62.3
 # =============================================================================
 # HARDWARE NA RASPBERRY PI 5 (instalar somente na Pi 5, Linux ARM)
 # =============================================================================
-# Habilitar I2C e SPI: sudo raspi-config -> Interface Options -> I2C e SPI
-#   sudo apt install -y python3-lgpio python3-smbus i2c-tools
-#   pip install gpiozero rpi-lgpio RPLCD smbus2 mfrc522 spidev
+# 1) Habilitar I2C e SPI: sudo raspi-config -> Interface Options -> I2C e SPI
+# 2) Instalar pacotes de sistema (expostos na .venv via --system-site-packages):
+#      sudo apt update
+#      sudo apt install -y python3-lgpio python3-rpi-lgpio python3-smbus i2c-tools swig liblgpio-dev
+# 3) Instalar drivers Python na .venv:
+#      pip install gpiozero rpi-lgpio RPLCD smbus2 mfrc522 spidev
+#
+# Dependencias opcionais da pasta ../database (somente se usar api.py ou nfc_serial.py):
+#   pip install flask pyserial
 
 # =============================================================================
 # COMANDOS DE INSTALACAO E EXECUCAO
 # =============================================================================
 # 1) Preparar ambiente (uma vez):
-#      python -m venv .venv
+#      # Na Raspberry Pi 5 (enxerga python3-lgpio / python3-smbus do apt):
+#      python3 -m venv --system-site-packages .venv
+#      # No PC / Windows (modo simulado):
+#      # python -m venv .venv
 #      source .venv/bin/activate            # Windows: .venv\Scripts\activate
 #      pip install -r requirements.txt
 #      python baixar_modelo.py              # baixa modelos/w600k_mbf.onnx
@@ -33,6 +42,7 @@ grpcio-status==1.62.3
 # 3) Ativar servicos automaticos no boot da Raspberry Pi 5 (sem login):
 #      chmod +x instalar_servico_pi5.sh
 #      sudo ./instalar_servico_pi5.sh
+#    (catraca.service ja integra facial + cartao RFID + celular NFC/passesNfc + LCD + Servo)
 #
 # 4) Monitorar os servicos na Raspberry Pi 5:
 #      sudo systemctl status catraca integracao-facial

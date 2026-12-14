@@ -1,5 +1,7 @@
 # PUC Access — login real no celular
 
+> **Nota (Versão Final):** Nos comandos abaixo que mencionam `Reconhecimento_Facial0.3`, utilize **`Reconhecimento_Facial0.5`** (veja [Reconhecimento_Facial0.5/README.md](Reconhecimento_Facial0.5/README.md)).
+
 Atualização preparada em 3 de novembro de 2026, sobre o commit `caea87df1632d73a6f93e0b20f4132a163bbc50d` do repositório `PUC-Minas-Embarcados-02-2026/Sistemas-embarcados`.
 
 O aplicativo passa a usar Firebase Authentication para criar uma conta, entrar com e-mail e senha, recuperar a senha e sair. O cadastro facial usa o UID dessa conta em `usuarios/{uid}`. A sessão restaurada pelo Firebase abre o cadastro da mesma pessoa. Sair descarta também as telas de câmera, validação e conclusão.

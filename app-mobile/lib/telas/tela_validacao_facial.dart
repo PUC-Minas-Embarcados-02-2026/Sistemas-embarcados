@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 
+import '../componentes/carteira_visual.dart';
+
 import '../componentes/botao_sair.dart';
 
 /// A foto salva ainda precisa ser validada pelo processador no computador.
@@ -45,9 +47,9 @@ class _TelaValidacaoFacialState extends State<TelaValidacaoFacial> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFFF7FAFC),
+      backgroundColor: CoresCampus.fundo,
       appBar: AppBar(
-        title: const Text('Validação do rosto'),
+        title: const MarcaCampus(),
         actions: [BotaoSair(aoSair: widget.aoSair)],
       ),
       body: StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
@@ -76,10 +78,9 @@ class _TelaValidacaoFacialState extends State<TelaValidacaoFacial> {
               dados['fotoVersao'] != widget.versaoFoto;
 
           var titulo = 'Validando sua foto';
-          var mensagem =
-              'Aguarde enquanto preparamos seu rosto para o reconhecimento.';
+          var mensagem = 'A foto foi recebida. Estamos verificando seu rosto.';
           if (pronto) {
-            titulo = 'Rosto pronto';
+            titulo = 'Sua foto foi validada';
             mensagem =
                 'Seu cadastro facial está disponível no sistema de acesso.';
           } else if (rejeitado) {
@@ -102,53 +103,78 @@ class _TelaValidacaoFacialState extends State<TelaValidacaoFacial> {
 
           final falha =
               rejeitado || snapshot.hasError || removido || substituido;
-          return Center(
+          return Align(
+            alignment: pronto ? Alignment.center : Alignment.topCenter,
             child: SingleChildScrollView(
               padding: const EdgeInsets.all(24),
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 420),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    if (pronto)
-                      const Icon(
-                        Icons.check_circle,
-                        color: Colors.green,
-                        size: 72,
-                      )
-                    else if (falha)
+                    if (pronto) ...[
+                      const EtapaCadastro(3, 'CONCLUSÃO'),
+                      const SizedBox(height: 46),
+                      const CircleAvatar(
+                        radius: 65,
+                        backgroundColor: CoresCampus.menta,
+                        child: Icon(
+                          Icons.check_rounded,
+                          size: 58,
+                          color: CoresCampus.noite,
+                        ),
+                      ),
+                    ] else if (falha)
                       const Icon(
                         Icons.info_outline,
                         color: Colors.orange,
                         size: 72,
-                      )
-                    else
-                      const CircularProgressIndicator(),
+                      ),
+
                     const SizedBox(height: 24),
                     Text(
                       titulo,
-                      textAlign: TextAlign.center,
+                      textAlign: pronto ? TextAlign.center : TextAlign.start,
                       style: const TextStyle(
-                        fontSize: 24,
+                        fontSize: 32,
                         fontWeight: FontWeight.bold,
                       ),
                     ),
                     const SizedBox(height: 12),
-                    Text(mensagem, textAlign: TextAlign.center),
+                    Text(
+                      mensagem,
+                      textAlign: pronto ? TextAlign.center : TextAlign.start,
+                      style: const TextStyle(
+                        fontSize: 15,
+                        height: 1.5,
+                        color: CoresCampus.secundario,
+                      ),
+                    ),
+                    if (!pronto && !falha) ...[
+                      const SizedBox(height: 22),
+                      const LinearProgressIndicator(
+                        backgroundColor: CoresCampus.menta,
+                        color: CoresCampus.turquesa,
+                      ),
+                    ],
                     const SizedBox(height: 28),
                     if (pronto)
                       // Volta para quem abriu esta tela, que mostra "Meu cadastro".
                       FilledButton(
+                        style: FilledButton.styleFrom(
+                          minimumSize: const Size.fromHeight(54),
+                        ),
                         onPressed: () => Navigator.of(context).pop(),
-                        child: const Text('Ver meu cadastro'),
+                        child: const Text('Abrir minha carteira'),
                       ),
                     if (!pronto)
-                    TextButton(
-                      onPressed: () => Navigator.of(context).pop(),
-                      child: Text(
-                        rejeitado ? 'Tirar outra foto' : 'Voltar ao cadastro',
+                      TextButton(
+                        onPressed: () => Navigator.of(context).pop(),
+                        child: Text(
+                          rejeitado ? 'Tirar outra foto' : 'Voltar ao cadastro',
+                        ),
                       ),
-                    ),
                   ],
                 ),
               ),

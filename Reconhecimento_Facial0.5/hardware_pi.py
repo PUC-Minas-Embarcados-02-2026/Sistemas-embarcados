@@ -4,7 +4,8 @@ hardware_pi.py
 Controle direto dos periféricos na Raspberry Pi 5 (sem Arduino):
   - Servo motor (catraca): via gpiozero + lgpio (compatível com chip RP1 da Pi 5)
   - Display LCD 16x2 I2C (PCF8574T, endereço 0x27): via RPLCD + smbus2
-  - Leitor RFID MFRC522 (SPI0): via mfrc522 (usando rpi-lgpio na Pi 5)
+  - Leitor RFID/NFC MFRC522 (SPI0): via mfrc522 (com rpi-lgpio e pin_mode=GPIO.BCM)
+    com suporte a cartões RFID físicos (UID) e celulares Android via NFC HCE (ISO-DEP)
 
 Quando executado em PC/Windows (ou com simular=True), entra automaticamente
 em modo simulação, exibindo as ações no terminal sem quebrar a execução.
@@ -180,37 +181,226 @@ class ControladorServo:
             self.ativo = False
 
 
+# Protocolo ISO-DEP (ISO 14443-4) compatível com CartaoAcessoNfc.kt (Android HCE)
+_TAMANHO_PASSE_NFC = 16
+_APDU_SELECIONAR_NFC = bytes([
+    0x00, 0xA4, 0x04, 0x00, 0x08,
+    0xF0, 0x50, 0x55, 0x43, 0x41, 0x43, 0x43, 0x02, 0x00,
+])
+_APDU_LER_PASSE_NFC = bytes([0x80, 0x10, 0x00, 0x00, _TAMANHO_PASSE_NFC])
+
+# Endereços de registradores do chip MFRC522 (datasheet NXP)
+_REG_COMMAND = 0x01
+_REG_COMM_IRQ = 0x04
+_REG_ERROR = 0x06
+_REG_FIFO_DATA = 0x09
+_REG_FIFO_LEVEL = 0x0A
+_REG_CONTROL = 0x0C
+_REG_BIT_FRAMING = 0x0D
+_REG_T_RELOAD_H = 0x2C
+_REG_T_RELOAD_L = 0x2D
+_PCD_IDLE = 0x00
+_PCD_TRANSCEIVE = 0x0C
+_TAMANHO_FILA_MFRC522 = 64
+
+
+def _calcular_crc_a(dados: bytes | list[int]) -> tuple[int, int]:
+    """Calcula CRC_A (ISO/IEC 14443-3 Type A): retorna (crc_low, crc_high)."""
+    crc = 0x6363
+    for byte in dados:
+        b = (int(byte) ^ (crc & 0xFF)) & 0xFF
+        b = (b ^ ((b << 4) & 0xFF)) & 0xFF
+        crc = ((crc >> 8) ^ (b << 8) ^ (b << 3) ^ (b >> 4)) & 0xFFFF
+    return crc & 0xFF, (crc >> 8) & 0xFF
+
+
+def _extrair_sak(resposta_select) -> int:
+    """Normaliza o retorno de MFRC522_SelectTag (int ou lista/bytes) para o byte SAK."""
+    if isinstance(resposta_select, (list, tuple, bytes, bytearray)):
+        return int(resposta_select[0]) & 0xFF if resposta_select else 0
+    return int(resposta_select or 0) & 0xFF
+
+
+def _trocar_quadro_isodep(leitor, quadro: bytes, timeout_s: float = 0.25) -> bytes | None:
+    """Envia um quadro ISO-DEP (com CRC_A) pelo MFRC522 e valida o CRC_A da resposta."""
+    if not quadro or len(quadro) + 2 > _TAMANHO_FILA_MFRC522:
+        return None
+    crc_lo, crc_hi = _calcular_crc_a(quadro)
+    envio = list(quadro) + [crc_lo, crc_hi]
+
+    reload_h_orig = leitor.Read_MFRC522(_REG_T_RELOAD_H)
+    reload_l_orig = leitor.Read_MFRC522(_REG_T_RELOAD_L)
+    try:
+        # Com prescaler padrão do mfrc522 (~0,5 ms/tick), 500 (0x01F4) ~= 250 ms para o Android HCE.
+        leitor.Write_MFRC522(_REG_T_RELOAD_H, 0x01)
+        leitor.Write_MFRC522(_REG_T_RELOAD_L, 0xF4)
+        leitor.Write_MFRC522(_REG_COMMAND, _PCD_IDLE)
+        leitor.Write_MFRC522(_REG_COMM_IRQ, 0x7F)
+        leitor.Write_MFRC522(_REG_FIFO_LEVEL, 0x80)
+        for byte in envio:
+            leitor.Write_MFRC522(_REG_FIFO_DATA, byte)
+        leitor.Write_MFRC522(_REG_BIT_FRAMING, 0x00)
+        leitor.Write_MFRC522(_REG_COMMAND, _PCD_TRANSCEIVE)
+        leitor.SetBitMask(_REG_BIT_FRAMING, 0x80)
+
+        fim = time.monotonic() + timeout_s
+        irq = 0
+        while True:
+            irq = leitor.Read_MFRC522(_REG_COMM_IRQ)
+            if irq & 0x33:  # RxIRq, IdleIRq, ErrIRq ou TimerIRq
+                break
+            if time.monotonic() >= fim:
+                break
+            time.sleep(0.001)
+
+        leitor.Write_MFRC522(_REG_COMMAND, _PCD_IDLE)
+        recebidos = leitor.Read_MFRC522(_REG_FIFO_LEVEL)
+        if (
+            (irq & 0x20) == 0
+            or (leitor.Read_MFRC522(_REG_ERROR) & 0x1F) != 0
+            or (leitor.Read_MFRC522(_REG_CONTROL) & 0x07) != 0
+            or recebidos < 3
+            or recebidos > _TAMANHO_FILA_MFRC522
+        ):
+            return None
+
+        dados = bytes(leitor.Read_MFRC522(_REG_FIFO_DATA) for _ in range(recebidos))
+        payload = dados[:-2]
+        if _calcular_crc_a(payload) != (dados[-2], dados[-1]):
+            return None
+        return payload
+    finally:
+        leitor.Write_MFRC522(_REG_COMMAND, _PCD_IDLE)
+        leitor.Write_MFRC522(_REG_T_RELOAD_H, reload_h_orig)
+        leitor.Write_MFRC522(_REG_T_RELOAD_L, reload_l_orig)
+
+
+def _trocar_apdu_isodep(
+    leitor,
+    bloco: int,
+    apdu: bytes,
+    trocar_quadro=_trocar_quadro_isodep,
+) -> bytes | None:
+    """Envia um I-block ISO-DEP com APDU, tratando pedidos de espera WTX (0xF2)."""
+    entrada = trocar_quadro(leitor, bytes([bloco]) + apdu)
+    if entrada is None:
+        return None
+
+    for _ in range(4):
+        if len(entrada) == 2 and entrada[0] == 0xF2:
+            multiplicador = entrada[1] & 0x3F
+            if multiplicador == 0 or multiplicador > 59:
+                return None
+            entrada = trocar_quadro(leitor, bytes([0xF2, multiplicador]))
+            if entrada is None:
+                return None
+        else:
+            break
+
+    if not entrada or entrada[0] != bloco:
+        return None
+    return entrada[1:]
+
+
+def _ler_passe_isodep(
+    leitor,
+    trocar_quadro=_trocar_quadro_isodep,
+    dormir=time.sleep,
+) -> str | None:
+    """Executa RATS + SELECT AID + leitura do passe NFC (16 bytes -> 32 hex minúsculos)."""
+    # RATS com FSDI=5 (64 bytes) e CID=0
+    ats = trocar_quadro(leitor, b"\xE0\x50")
+    if not ats or ats[0] != len(ats):
+        return None
+    if len(ats) >= 2:
+        formato = ats[1]
+        fsci = formato & 0x0F
+        if fsci < 1 or fsci > 8:
+            return None
+        if formato & 0x20:
+            posicao_tb = 2 + (1 if (formato & 0x10) else 0)
+            if posicao_tb >= len(ats):
+                return None
+            sfgi = ats[posicao_tb] & 0x0F
+            if sfgi > 8:
+                return None
+            # SFGT = (4096 / 13,56 MHz) * 2^SFGI
+            atraso_ms = ((303 << sfgi) + 999) // 1000
+            dormir(atraso_ms / 1000.0)
+
+    resp_sel = _trocar_apdu_isodep(leitor, 0x02, _APDU_SELECIONAR_NFC, trocar_quadro=trocar_quadro)
+    if resp_sel != b"\x90\x00":
+        return None
+
+    resp_passe = _trocar_apdu_isodep(leitor, 0x03, _APDU_LER_PASSE_NFC, trocar_quadro=trocar_quadro)
+    if (
+        resp_passe is None
+        or len(resp_passe) != _TAMANHO_PASSE_NFC + 2
+        or resp_passe[_TAMANHO_PASSE_NFC:] != b"\x90\x00"
+    ):
+        return None
+
+    return resp_passe[:_TAMANHO_PASSE_NFC].hex()
+
+
 class LeitorRFIDPi:
-    """Leitura não bloqueante do leitor MFRC522 ligado ao SPI0 da Raspberry Pi 5."""
+    """Leitura não bloqueante do MFRC522 (SPI0) na Pi 5: cartão RFID (UID) e celular NFC (HCE)."""
 
     def __init__(self, simular: bool = False):
         self.simular = simular
         self.ativo = False
         self._leitor = None
-        self._ultimo_uid: str | None = None
+        self._ultima_credencial: tuple[str, str] | None = None
         self._ultimo_tempo: float = 0.0
 
         if not simular:
             try:
+                import RPi.GPIO as GPIO  # type: ignore
                 from mfrc522 import MFRC522  # type: ignore
 
                 self._leitor = MFRC522(
                     bus=config.RFID_SPI_BUS,
                     device=config.RFID_SPI_DEVICE,
+                    pin_mode=GPIO.BCM,
                     pin_rst=config.GPIO_RFID_RST,
                 )
                 self.ativo = True
                 print(
-                    f"[RFID] MFRC522 inicializado em SPI{config.RFID_SPI_BUS}.{config.RFID_SPI_DEVICE} "
-                    f"(RST GPIO {config.GPIO_RFID_RST})."
+                    f"[RFID/NFC] MFRC522 inicializado em SPI{config.RFID_SPI_BUS}.{config.RFID_SPI_DEVICE} "
+                    f"(RST GPIO {config.GPIO_RFID_RST} BCM)."
                 )
             except Exception as erro:
-                print(f"[RFID] Modo simulado ({type(erro).__name__}: {erro}).")
+                print(f"[RFID/NFC] Modo simulado ({type(erro).__name__}: {erro}).")
 
-    def ler_uid(self) -> str | None:
+    def _reiniciar_antena(self):
+        """Encerra a sessão ISO-DEP mesmo se o celular for afastado antes da resposta."""
+        if self._leitor is None:
+            return
+        try:
+            self._leitor.AntennaOff()
+            time.sleep(0.01)
+            self._leitor.AntennaOn()
+        except Exception:
+            pass
+
+    def _aplicar_cooldown(self, credencial: tuple[str, str]) -> tuple[str, str] | None:
+        agora = time.monotonic()
+        if (
+            credencial == self._ultima_credencial
+            and (agora - self._ultimo_tempo) < config.RFID_COOLDOWN_SEGUNDOS
+        ):
+            return None
+        self._ultima_credencial = credencial
+        self._ultimo_tempo = agora
+        return credencial
+
+    def ler_credencial(self) -> tuple[str, str] | None:
         """
-        Verifica se há um cartão aproximado sem bloquear o loop de vídeo.
-        Retorna o UID em hex maiúsculo (ex: 'B79F1415') ou None.
+        Verifica sem bloquear se há cartão RFID físico ou celular Android (NFC HCE).
+        Retorna:
+          - ('nfc', '<32 hex minúsculos>') para passe temporário emitido pelo app
+          - ('rfid', '<UID hex maiúsculo>') para cartão RFID físico
+          - None se nada válido foi lido no ciclo
         """
         if not self.ativo or self._leitor is None:
             return None
@@ -221,18 +411,42 @@ class LeitorRFIDPi:
             status, uid_bytes = self._leitor.MFRC522_Anticoll()
             if status != self._leitor.MI_OK or not uid_bytes:
                 return None
+
+            sak = 0
+            if hasattr(self._leitor, "MFRC522_SelectTag"):
+                sak = _extrair_sak(self._leitor.MFRC522_SelectTag(uid_bytes))
+
+            # Bit 5 (0x20) do SAK indica suporte a ISO-DEP (ISO 14443-4 / Android HCE)
+            if (sak & 0x20) != 0:
+                passe = _ler_passe_isodep(self._leitor)
+                self._reiniciar_antena()
+                if not passe:
+                    return None
+                return self._aplicar_cooldown(("nfc", passe))
+
             uid = _uid_bytes_para_hex(uid_bytes)
-            agora = time.monotonic()
-            if uid == self._ultimo_uid and (agora - self._ultimo_tempo) < config.RFID_COOLDOWN_SEGUNDOS:
-                return None
-            self._ultimo_uid = uid
-            self._ultimo_tempo = agora
-            return uid
+            if hasattr(self._leitor, "MFRC522_StopCrypto1"):
+                self._leitor.MFRC522_StopCrypto1()
+            return self._aplicar_cooldown(("rfid", uid))
         except Exception as erro:
-            print(f"[RFID ERRO] Falha na leitura SPI: {erro}")
+            print(f"[RFID/NFC ERRO] Falha na leitura SPI: {erro}")
             return None
 
+    def ler_uid(self) -> str | None:
+        """Compatibilidade: retorna o UID de um cartão RFID físico ou None."""
+        credencial = self.ler_credencial()
+        if credencial and credencial[0] == "rfid":
+            return credencial[1]
+        return None
+
     def fechar(self):
+        if self._leitor is not None:
+            spi = getattr(self._leitor, "spi", None)
+            if spi is not None:
+                try:
+                    spi.close()
+                except Exception:
+                    pass
         self._leitor = None
         self.ativo = False
 
@@ -257,6 +471,9 @@ class HardwareCatraca:
     def negar_acesso(self, detalhe: str = "Tente novamente"):
         print(f"[CATRACA] Acesso negado ({detalhe}).")
         self.display.mostrar_negado(detalhe)
+
+    def ler_credencial(self) -> tuple[str, str] | None:
+        return self.rfid.ler_credencial()
 
     def ler_rfid(self) -> str | None:
         return self.rfid.ler_uid()

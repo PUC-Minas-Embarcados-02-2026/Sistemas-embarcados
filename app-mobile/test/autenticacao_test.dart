@@ -2,9 +2,7 @@ import 'dart:async';
 
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:puc_access/componentes/botao_sair.dart';
 import 'package:puc_access/servicos/autenticacao_service.dart';
 import 'package:puc_access/telas/controle_sessao.dart';
@@ -63,25 +61,6 @@ Future<void> tocar(WidgetTester tester, String texto) async {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  GoogleFonts.config.allowRuntimeFetching = false;
-
-  setUp(() {
-    // Fontes substituídas pelo motor de teste, sem acesso à rede.
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMessageHandler('flutter/assets', (mensagem) async {
-          final nome = const StringCodec().decodeMessage(mensagem);
-          if (nome == 'AssetManifest.bin') {
-            return const StandardMessageCodec().encodeMessage({
-              for (final peso in ['Regular', 'Medium', 'SemiBold', 'Bold'])
-                'assets/Inter-$peso.ttf': [
-                  {'asset': 'assets/Inter-$peso.ttf'},
-                ],
-            });
-          }
-          if (nome?.startsWith('assets/Inter-') ?? false) return ByteData(0);
-          return null;
-        });
-  });
 
   Future<AutenticacaoFalsa> abrirLogin(WidgetTester tester) async {
     final auth = AutenticacaoFalsa();
@@ -138,7 +117,7 @@ void main() {
     tester,
   ) async {
     final auth = await abrirLogin(tester);
-    await tocar(tester, 'Criar uma conta');
+    await tocar(tester, 'Criar conta');
     await tester.enterText(
       find.byType(TextFormField).at(0),
       'nova@example.com',

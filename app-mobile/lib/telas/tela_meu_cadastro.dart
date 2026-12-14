@@ -3,8 +3,10 @@ import 'dart:math' as math;
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
+
+import '../componentes/carteira_visual.dart';
+
 import 'package:flutter/services.dart';
-import 'package:google_fonts/google_fonts.dart';
 
 import '../componentes/botao_sair.dart';
 import '../componentes/seletor_perfil.dart';
@@ -32,14 +34,12 @@ class TelaMeuCadastro extends StatefulWidget {
 }
 
 class _TelaMeuCadastroState extends State<TelaMeuCadastro>
-    with SingleTickerProviderStateMixin {
-  static const Color _azul = Color(0xFF0B4F8A);
-  static const Color _azulClaro = Color(0xFF1B7BC4);
-  static const Color _verde = Color(0xFF1F9D62);
-  static const Color _textoPrincipal = Color(0xFF1F2937);
-  static const Color _textoSecundario = Color(0xFF6B7280);
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
+  static const Color _azul = CoresCampus.noite;
+  static const Color _verde = CoresCampus.aprovado;
+  static const Color _textoPrincipal = CoresCampus.noite;
+  static const Color _textoSecundario = CoresCampus.secundario;
   static const int _limiteFoto = 700 * 1024;
-  static const double _alturaCartao = 290;
 
   late final DocumentReference<Map<String, dynamic>> _documento;
   late final Stream<DocumentSnapshot<Map<String, dynamic>>> _alteracoes;
@@ -47,17 +47,17 @@ class _TelaMeuCadastroState extends State<TelaMeuCadastro>
   late final Animation<double> _giroCurva;
   bool _ocupado = false;
   bool _virado = false;
+  Completer<void>? _sessaoCartao;
+  String _mensagemCartao = '';
 
   /// Escolha de perfil de contas criadas antes de existir o campo `perfil`.
   PerfilUsuario? _perfilEscolhido;
   final _nfcService = NfcService();
-  bool _lendoNfc = false;
-  String? _resultadoNfc;
-  String? _erroNfc;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _documento = FirebaseFirestore.instance
         .collection('usuarios')
         .doc(widget.usuario.uid);
@@ -71,6 +71,8 @@ class _TelaMeuCadastroState extends State<TelaMeuCadastro>
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _encerrarSessao();
     _giro.dispose();
     super.dispose();
   }
@@ -82,19 +84,30 @@ class _TelaMeuCadastroState extends State<TelaMeuCadastro>
 
   // ---------- Cartão de acesso (NFC) ----------
 
-  void _virarCartao() {
-    if (_virado) {
-      _giro.reverse();
-    } else {
-      _giro.forward();
-    }
-    setState(() => _virado = !_virado);
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (_virado && state != AppLifecycleState.resumed) _fecharCartao();
+  }
+
+  void _encerrarSessao() {
+    final sessao = _sessaoCartao;
+    if (sessao != null && !sessao.isCompleted) sessao.complete();
+  }
+
+  void _fecharCartao() {
+    _encerrarSessao();
+    _giro.reverse();
+    setState(() => _virado = false);
   }
 
   Future<void> _aoTocarCartao({
     required bool autorizado,
     required bool pronto,
   }) async {
+    if (_virado) {
+      _fecharCartao();
+      return;
+    }
     if (_ocupado) return;
     if (!autorizado) {
       await _permitirNfc(pronto: pronto);
@@ -104,7 +117,7 @@ class _TelaMeuCadastroState extends State<TelaMeuCadastro>
       _aviso('O cartão fica disponível quando o cadastro estiver ativo.');
       return;
     }
-    _virarCartao();
+    await _abrirCartao();
   }
 
   Future<void> _permitirNfc({required bool pronto}) async {
@@ -113,12 +126,12 @@ class _TelaMeuCadastroState extends State<TelaMeuCadastro>
     );
     if (escolha != true || !mounted) return;
     final salvou = await _salvarNfc(true);
-    if (salvou && pronto && !_virado && mounted) _virarCartao();
+    if (salvou && pronto && mounted) await _abrirCartao();
   }
 
   Future<void> _desativarNfc() async {
     final salvou = await _salvarNfc(false);
-    if (salvou && _virado && mounted) _virarCartao();
+    if (salvou && _virado && mounted) _fecharCartao();
   }
 
   Future<bool> _salvarNfc(bool autorizado) async {
@@ -144,46 +157,34 @@ class _TelaMeuCadastroState extends State<TelaMeuCadastro>
     }
   }
 
-  Future<void> _lerCartaoNfc() async {
-    if (_lendoNfc) return;
+  Future<void> _abrirCartao() async {
+    if (_ocupado || _virado) return;
+    _giro.forward();
     setState(() {
-      _lendoNfc = true;
-      _resultadoNfc = null;
-      _erroNfc = null;
+      _virado = true;
+      _mensagemCartao = NfcService.isSupportedPlatform
+          ? 'Preparando o NFC…'
+          : 'Disponível em celulares Android com NFC.';
     });
+    if (!NfcService.isSupportedPlatform) return;
 
-    try {
-      final cartao = await _nfcService.readCard();
-      if (!mounted) return;
-      setState(() {
-        _resultadoNfc = "UID: ${cartao['id']}\nTipo: ${cartao['type']}";
-      });
-    } on NfcReadException catch (erro) {
-      if (mounted) setState(() => _erroNfc = erro.message);
-    } catch (_) {
-      if (mounted) {
-        setState(() => _erroNfc = 'Falha na leitura NFC. Tente novamente.');
-      }
-    } finally {
-      if (mounted) setState(() => _lendoNfc = false);
-    }
-  }
-
-  Future<void> _usarCelularNaCatraca() async {
-    if (_ocupado || _lendoNfc) return;
+    final sessao = Completer<void>();
+    _sessaoCartao = sessao;
     setState(() => _ocupado = true);
     var cartaoAtivo = false;
     try {
       final cadastro = await _documento
           .get(const GetOptions(source: Source.server))
           .timeout(const Duration(seconds: 10));
-      if (!mounted) return;
+      if (!mounted || sessao.isCompleted) return;
       final dados = cadastro.data();
       if (dados?['nfcAutorizado'] != true ||
           dados?['cadastroConcluido'] != true ||
           dados?['facialStatus'] != 'pronto' ||
           cadastro.metadata.hasPendingWrites) {
-        _aviso('Ative o NFC no cadastro e confirme que ele já está aprovado.');
+        setState(
+          () => _mensagemCartao = 'O NFC exige autorização e cadastro ativo.',
+        );
         return;
       }
 
@@ -197,25 +198,34 @@ class _TelaMeuCadastroState extends State<TelaMeuCadastro>
           .doc(widget.usuario.uid)
           .set({'passe': passe, 'emitidoEm': FieldValue.serverTimestamp()})
           .timeout(const Duration(seconds: 10));
-      if (!mounted) return;
+      if (!mounted || sessao.isCompleted) return;
       await _nfcService.iniciarCartao(passe);
       cartaoAtivo = true;
-      if (mounted) {
-        await showDialog<void>(
-          context: context,
-          builder: (_) => const _JanelaCartaoNfc(),
-        );
-      }
+      if (!mounted || sessao.isCompleted) return;
+      setState(
+        () => _mensagemCartao = 'Aproxime o celular da catraca (até 25 s).',
+      );
+      await sessao.future.timeout(
+        const Duration(seconds: 25),
+        onTimeout: () {},
+      );
+      if (mounted && !sessao.isCompleted) _fecharCartao();
     } on PlatformException catch (erro) {
-      if (mounted) _aviso(erro.message ?? 'Não foi possível preparar o NFC.');
+      if (mounted && !sessao.isCompleted) {
+        setState(() => _mensagemCartao = erro.message ?? 'NFC indisponível.');
+      }
     } catch (_) {
-      if (mounted) {
-        _aviso('Não foi possível verificar o cadastro. Tente novamente.');
+      if (mounted && !sessao.isCompleted) {
+        setState(
+          () => _mensagemCartao =
+              'Não foi possível preparar o cartão. Tente novamente.',
+        );
       }
     } finally {
       try {
         if (cartaoAtivo) await _nfcService.encerrarCartao();
       } finally {
+        _sessaoCartao = null;
         if (mounted) setState(() => _ocupado = false);
       }
     }
@@ -255,10 +265,8 @@ class _TelaMeuCadastroState extends State<TelaMeuCadastro>
     }
     Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => TelaVisitantes(
-          usuario: widget.usuario,
-          nomeFuncionario: nome,
-        ),
+        builder: (_) =>
+            TelaVisitantes(usuario: widget.usuario, nomeFuncionario: nome),
       ),
     );
   }
@@ -364,7 +372,7 @@ class _TelaMeuCadastroState extends State<TelaMeuCadastro>
   Widget _foto(Uint8List? bytes, {required double tamanho}) {
     if (bytes == null) {
       return ColoredBox(
-        color: const Color(0xFFE7EDF3),
+        color: CoresCampus.borda,
         child: Icon(Icons.person, size: tamanho / 2, color: _textoSecundario),
       );
     }
@@ -377,152 +385,40 @@ class _TelaMeuCadastroState extends State<TelaMeuCadastro>
     );
   }
 
-  Widget _frente({
+  Widget _credencial({
     required String nome,
     required Uint8List? bytes,
     required ({String texto, Color cor, IconData icone}) situacao,
     required bool autorizado,
     required PerfilUsuario? perfil,
+    bool verso = false,
   }) {
-    final corSelo = autorizado ? _azul : _textoSecundario;
-    return Container(
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: const Color(0xFFE7EDF3)),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x0D000000),
-            blurRadius: 9,
-            offset: Offset(0, 6),
-          ),
-        ],
-      ),
-      child: Stack(
-        children: [
-          Positioned.fill(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(20, 44, 20, 16),
-              child: Column(
-                children: [
-                  ClipOval(
-                    child: SizedBox(
-                      width: 112,
-                      height: 112,
-                      child: _foto(bytes, tamanho: 112),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  Text(
-                    nome,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    textAlign: TextAlign.center,
-                    style: GoogleFonts.inter(
-                      fontSize: 20,
-                      fontWeight: FontWeight.w700,
-                      color: _textoPrincipal,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    widget.usuario.email,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: GoogleFonts.inter(
-                      fontSize: 12,
-                      color: _textoSecundario,
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  _Selo(
-                    icone: situacao.icone,
-                    texto: situacao.texto,
-                    cor: situacao.cor,
-                    tamanhoTexto: 12,
-                  ),
-                ],
-              ),
-            ),
-          ),
-          if (perfil != null)
-            Positioned(
-              top: 12,
-              left: 12,
-              child: _Selo(
-                icone: perfil.icone,
-                texto: perfil.rotulo,
-                cor: _azul,
-                tamanhoTexto: 11,
-              ),
-            ),
-          // Indica que o cartão vira para o acesso por NFC.
-          Positioned(
-            top: 12,
-            right: 12,
-            child: _Selo(
-              icone: Icons.nfc,
-              texto: autorizado ? 'Cartão de acesso' : 'NFC desativado',
-              cor: corSelo,
-              tamanhoTexto: 11,
-              iconeFinal: Icons.flip,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _verso({
-    required String nome,
-    required Uint8List? bytes,
-    required ({String texto, Color cor, IconData icone}) situacao,
-  }) {
-    return Container(
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [_azul, _azulClaro],
-        ),
-        borderRadius: BorderRadius.circular(18),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x330B4F8A),
-            blurRadius: 14,
-            offset: Offset(0, 8),
-          ),
-        ],
-      ),
+    final texto = verso ? Colors.white : CoresCampus.noite;
+    final detalhe = verso ? Colors.white70 : CoresCampus.secundario;
+    return PainelCredencial(
+      cor: verso ? CoresCampus.noite : Colors.white,
+      faixa: !verso,
       child: Column(
+        mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                'CARTÃO DE ACESSO',
-                style: GoogleFonts.inter(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: 1.2,
-                  color: Colors.white70,
-                ),
-              ),
-              const Icon(Icons.nfc, color: Colors.white),
-            ],
+          Text(
+            'PUC MINAS',
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.bold,
+              color: texto,
+            ),
           ),
-          const Spacer(),
+          const SizedBox(height: 26),
           Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
             children: [
               ClipRRect(
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(14),
                 child: SizedBox(
-                  width: 84,
-                  height: 104,
-                  child: _foto(bytes, tamanho: 104),
+                  width: 70,
+                  height: 88,
+                  child: _foto(bytes, tamanho: 88),
                 ),
               ),
               const SizedBox(width: 16),
@@ -532,76 +428,71 @@ class _TelaMeuCadastroState extends State<TelaMeuCadastro>
                   children: [
                     Text(
                       nome,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: GoogleFonts.inter(
-                        fontSize: 18,
+                      style: TextStyle(
+                        fontSize: 22,
+                        height: 1.2,
                         fontWeight: FontWeight.w700,
-                        color: Colors.white,
+                        color: texto,
                       ),
                     ),
-                    const SizedBox(height: 2),
+                    if (perfil != null)
+                      Text(
+                        perfil.rotulo,
+                        style: TextStyle(fontSize: 14, color: detalhe),
+                      ),
+                    const SizedBox(height: 4),
                     Text(
                       widget.usuario.email,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: GoogleFonts.inter(
-                        fontSize: 12,
-                        color: Colors.white70,
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 5,
-                      ),
-                      decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: 0.2),
-                        borderRadius: BorderRadius.circular(20),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const Icon(
-                            Icons.check_circle,
-                            size: 14,
-                            color: Colors.white,
-                          ),
-                          const SizedBox(width: 6),
-                          Text(
-                            situacao.texto,
-                            style: GoogleFonts.inter(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w600,
-                              color: Colors.white,
-                            ),
-                          ),
-                        ],
-                      ),
+                      style: TextStyle(fontSize: 13, color: detalhe),
                     ),
                   ],
                 ),
               ),
             ],
           ),
-          const Spacer(),
-          Row(
-            children: [
-              const Icon(
-                Icons.contactless_outlined,
-                size: 18,
-                color: Colors.white70,
-              ),
-              const SizedBox(width: 8),
-              Text(
-                'Acesso na catraca em breve',
-                style: GoogleFonts.inter(fontSize: 12, color: Colors.white70),
-              ),
-            ],
+          const SizedBox(height: 20),
+          Divider(height: 1, color: verso ? Colors.white24 : CoresCampus.borda),
+          const SizedBox(height: 14),
+          Text(
+            verso
+                ? _mensagemCartao
+                : autorizado
+                ? 'Toque para usar na catraca'
+                : 'Toque para permitir o NFC',
+            semanticsLabel: verso ? _mensagemCartao : null,
+            style: TextStyle(
+              fontSize: 17,
+              fontWeight: FontWeight.w600,
+              color: texto,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            situacao.texto,
+            style: TextStyle(
+              fontSize: 12,
+              color: verso ? detalhe : situacao.cor,
+            ),
           ),
         ],
       ),
+    );
+  }
+
+  Widget _acao(String titulo, String descricao, VoidCallback acao) {
+    return ListTile(
+      enabled: !_ocupado,
+      onTap: _ocupado ? null : acao,
+      title: Text(
+        titulo,
+        style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+      ),
+      subtitle: Text(
+        descricao,
+        style: const TextStyle(fontSize: 12, color: CoresCampus.secundario),
+      ),
+      trailing: const Icon(Icons.chevron_right, size: 20),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 14),
     );
   }
 
@@ -635,7 +526,7 @@ class _TelaMeuCadastroState extends State<TelaMeuCadastro>
             : null;
 
         return Scaffold(
-          backgroundColor: const Color(0xFFF7FAFC),
+          backgroundColor: CoresCampus.fundo,
           body: SafeArea(
             child: SingleChildScrollView(
               padding: const EdgeInsets.fromLTRB(24, 20, 24, 24),
@@ -648,6 +539,7 @@ class _TelaMeuCadastroState extends State<TelaMeuCadastro>
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
+                          const Flexible(child: MarcaCampus()),
                           BotaoSair(
                             aoSair: widget.aoSair,
                             habilitado: !_ocupado,
@@ -656,16 +548,19 @@ class _TelaMeuCadastroState extends State<TelaMeuCadastro>
                       ),
                       const SizedBox(height: 18),
                       Text(
-                        'Meu perfil',
-                        style: GoogleFonts.inter(
-                          fontSize: 27,
+                        'Minha carteira',
+                        style: TextStyle(
+                          fontSize: 37,
+                          height: 1.12,
+                          letterSpacing: -1.11,
                           fontWeight: FontWeight.w700,
                           color: _textoPrincipal,
                         ),
                       ),
                       const SizedBox(height: 18),
-                      SizedBox(
-                        height: _alturaCartao,
+                      Semantics(
+                        button: true,
+                        liveRegion: _virado,
                         child: GestureDetector(
                           behavior: HitTestBehavior.opaque,
                           onTap: () => _aoTocarCartao(
@@ -674,14 +569,17 @@ class _TelaMeuCadastroState extends State<TelaMeuCadastro>
                           ),
                           child: _CartaoGiratorio(
                             animacao: _giroCurva,
-                            frente: _frente(
+                            frente: _credencial(
                               nome: nome,
                               bytes: bytes,
                               situacao: situacao,
                               autorizado: autorizado,
                               perfil: perfil,
                             ),
-                            verso: _verso(
+                            verso: _credencial(
+                              verso: true,
+                              autorizado: autorizado,
+                              perfil: perfil,
                               nome: nome,
                               bytes: bytes,
                               situacao: situacao,
@@ -689,28 +587,23 @@ class _TelaMeuCadastroState extends State<TelaMeuCadastro>
                           ),
                         ),
                       ),
-                      const SizedBox(height: 10),
-                      SizedBox(
-                        width: double.infinity,
-                        child: Text(
-                          !autorizado
-                              ? 'Toque no cartão para permitir o acesso por NFC.'
-                              : _virado
-                              ? 'Toque no cartão para voltar ao perfil.'
-                              : 'Toque no cartão para ver seu acesso por NFC.',
-                          textAlign: TextAlign.center,
-                          style: GoogleFonts.inter(
-                            fontSize: 12,
-                            color: _textoSecundario,
+                      if (_virado)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 20),
+                          child: FilledButton.tonal(
+                            style: FilledButton.styleFrom(
+                              minimumSize: const Size(double.infinity, 54),
+                            ),
+                            onPressed: _fecharCartao,
+                            child: const Text('Voltar à carteira'),
                           ),
                         ),
-                      ),
                       if (erro != null) ...[
                         const SizedBox(height: 10),
                         Text(
                           erro,
                           textAlign: TextAlign.center,
-                          style: GoogleFonts.inter(
+                          style: TextStyle(
                             fontSize: 12,
                             color: _textoSecundario,
                           ),
@@ -720,7 +613,7 @@ class _TelaMeuCadastroState extends State<TelaMeuCadastro>
                         const SizedBox(height: 20),
                         Text(
                           'Qual é o seu perfil?',
-                          style: GoogleFonts.inter(
+                          style: TextStyle(
                             fontSize: 14,
                             fontWeight: FontWeight.w600,
                             color: _textoPrincipal,
@@ -730,7 +623,7 @@ class _TelaMeuCadastroState extends State<TelaMeuCadastro>
                         Text(
                           'Seu cadastro ainda não tem perfil. Depois de salvo, '
                           'só a administração pode alterá-lo.',
-                          style: GoogleFonts.inter(
+                          style: TextStyle(
                             fontSize: 11,
                             color: _textoSecundario,
                           ),
@@ -752,172 +645,71 @@ class _TelaMeuCadastroState extends State<TelaMeuCadastro>
                           ),
                         ),
                       ],
-                      const SizedBox(height: 20),
-                      SizedBox(
-                        width: double.infinity,
-                        height: 52,
-                        child: ElevatedButton.icon(
-                          onPressed: _ocupado ? null : () => _trocarFoto(dados),
-                          icon: _ocupado
-                              ? const SizedBox(
-                                  width: 18,
-                                  height: 18,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                    color: Colors.white,
-                                  ),
-                                )
-                              : const Icon(Icons.camera_alt_outlined),
-                          label: const Text('Trocar foto'),
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: _azul,
-                            foregroundColor: Colors.white,
-                            elevation: 0,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(12),
-                            ),
+                      if (!_virado) ...[
+                        const SizedBox(height: 32),
+                        const Text(
+                          'Minha conta',
+                          style: TextStyle(
+                            fontSize: 19,
+                            fontWeight: FontWeight.w600,
                           ),
                         ),
-                      ),
-                      const SizedBox(height: 12),
-                      SizedBox(
-                        width: double.infinity,
-                        height: 52,
-                        child: OutlinedButton.icon(
-                          onPressed: _ocupado ? null : () => _editarNome(nome),
-                          icon: const Icon(Icons.edit_outlined),
-                          label: const Text('Editar dados'),
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: _azul,
-                            backgroundColor: Colors.white,
-                            side: const BorderSide(color: _azul, width: 1.5),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      if (perfil?.podeCadastrarVisitante ?? false) ...[
-                        SizedBox(
-                          width: double.infinity,
-                          height: 52,
-                          child: FilledButton.tonalIcon(
-                            onPressed: _ocupado
-                                ? null
-                                : () => _abrirVisitantes(
+                        const SizedBox(height: 12),
+                        Material(
+                          color: Colors.white,
+                          child: Column(
+                            children: [
+                              _acao(
+                                'Editar dados',
+                                'Nome e informações pessoais',
+                                () => _editarNome(nome),
+                              ),
+                              const Divider(
+                                height: 1,
+                                indent: 14,
+                                endIndent: 14,
+                                color: CoresCampus.borda,
+                              ),
+                              _acao(
+                                'Trocar foto',
+                                'Reconhecimento facial',
+                                () => _trocarFoto(dados),
+                              ),
+                              const Divider(
+                                height: 1,
+                                indent: 14,
+                                endIndent: 14,
+                                color: CoresCampus.borda,
+                              ),
+                              _acao(
+                                autorizado
+                                    ? 'Desativar acesso por NFC'
+                                    : 'Configurar NFC',
+                                'Autorização de uso do celular',
+                                autorizado
+                                    ? _desativarNfc
+                                    : () => _permitirNfc(pronto: pronto),
+                              ),
+                              if (perfil?.podeCadastrarVisitante ?? false) ...[
+                                const Divider(
+                                  height: 1,
+                                  indent: 14,
+                                  endIndent: 14,
+                                  color: CoresCampus.borda,
+                                ),
+                                _acao(
+                                  'Visitantes',
+                                  'Gerenciar acessos de visitantes',
+                                  () => _abrirVisitantes(
                                     nome: nome,
                                     pronto: pronto,
                                   ),
-                            icon: const Icon(Icons.group_add_outlined),
-                            label: const Text('Visitantes'),
-                            style: FilledButton.styleFrom(
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                            ),
+                                ),
+                              ],
+                            ],
                           ),
                         ),
-                        const SizedBox(height: 12),
                       ],
-                      if (!autorizado)
-                        SizedBox(
-                          width: double.infinity,
-                          height: 52,
-                          child: FilledButton.tonalIcon(
-                            onPressed: _ocupado
-                                ? null
-                                : () => _permitirNfc(pronto: pronto),
-                            icon: const Icon(Icons.nfc),
-                            label: const Text('Permitir acesso por NFC'),
-                            style: FilledButton.styleFrom(
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                            ),
-                          ),
-                        )
-                      else
-                        SizedBox(
-                          width: double.infinity,
-                          child: TextButton(
-                            onPressed: _ocupado ? null : _desativarNfc,
-                            child: const Text('Desativar acesso por NFC'),
-                          ),
-                        ),
-                      if (NfcService.isSupportedPlatform) ...[
-                        if (autorizado && pronto) ...[
-                          const SizedBox(height: 12),
-                          SizedBox(
-                            width: double.infinity,
-                            height: 52,
-                            child: FilledButton.icon(
-                              onPressed: _ocupado || _lendoNfc
-                                  ? null
-                                  : _usarCelularNaCatraca,
-                              icon: const Icon(Icons.nfc),
-                              label: const Text('Usar celular na catraca'),
-                            ),
-                          ),
-                        ],
-                        const SizedBox(height: 12),
-                        SizedBox(
-                          width: double.infinity,
-                          height: 52,
-                          child: OutlinedButton.icon(
-                            onPressed: _lendoNfc || _ocupado
-                                ? null
-                                : _lerCartaoNfc,
-                            icon: _lendoNfc
-                                ? const SizedBox.square(
-                                    dimension: 18,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                    ),
-                                  )
-                                : const Icon(Icons.contactless_outlined),
-                            label: const Text('Ler cartão NFC'),
-                          ),
-                        ),
-                        if (_lendoNfc) ...[
-                          const SizedBox(height: 8),
-                          Semantics(
-                            liveRegion: true,
-                            child: const Text(
-                              'Aproxime o cartão da parte de trás do celular.',
-                            ),
-                          ),
-                        ] else if (_erroNfc case final erro?) ...[
-                          const SizedBox(height: 8),
-                          Semantics(
-                            liveRegion: true,
-                            child: Text(
-                              erro,
-                              style: TextStyle(
-                                color: Theme.of(context).colorScheme.error,
-                              ),
-                            ),
-                          ),
-                        ] else if (_resultadoNfc case final resultado?) ...[
-                          const SizedBox(height: 8),
-                          Semantics(
-                            liveRegion: true,
-                            child: SelectableText(resultado),
-                          ),
-                        ],
-                      ],
-                      const SizedBox(height: 8),
-                      SizedBox(
-                        width: double.infinity,
-                        child: Text(
-                          'Ao trocar a foto, ela passa por uma nova validação.',
-                          textAlign: TextAlign.center,
-                          style: GoogleFonts.inter(
-                            fontSize: 11,
-                            color: _textoSecundario,
-                          ),
-                        ),
-                      ),
                     ],
                   ),
                 ),
@@ -928,49 +720,6 @@ class _TelaMeuCadastroState extends State<TelaMeuCadastro>
       },
     );
   }
-}
-
-class _JanelaCartaoNfc extends StatefulWidget {
-  const _JanelaCartaoNfc();
-
-  @override
-  State<_JanelaCartaoNfc> createState() => _JanelaCartaoNfcState();
-}
-
-class _JanelaCartaoNfcState extends State<_JanelaCartaoNfc> {
-  late final Timer _prazo;
-
-  @override
-  void initState() {
-    super.initState();
-    _prazo = Timer(const Duration(seconds: 25), () {
-      if (ModalRoute.of(context)?.isCurrent == true) {
-        Navigator.of(context).pop();
-      }
-    });
-  }
-
-  @override
-  void dispose() {
-    _prazo.cancel();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => AlertDialog(
-    icon: const Icon(Icons.nfc),
-    title: const Text('Aproxime o celular'),
-    content: const Text(
-      'Encoste a parte de trás do celular no leitor e confira a resposta na catraca. '
-      'O cartão fica disponível por até 25 segundos.',
-    ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.of(context).pop(),
-        child: const Text('Fechar'),
-      ),
-    ],
-  );
 }
 
 /// Vira o cartão em torno do eixo vertical (efeito de flip 3D).
@@ -1006,51 +755,6 @@ class _CartaoGiratorio extends StatelessWidget {
               : frente,
         );
       },
-    );
-  }
-}
-
-class _Selo extends StatelessWidget {
-  const _Selo({
-    required this.icone,
-    required this.texto,
-    required this.cor,
-    required this.tamanhoTexto,
-    this.iconeFinal,
-  });
-  final IconData icone;
-  final String texto;
-  final Color cor;
-  final double tamanhoTexto;
-  final IconData? iconeFinal;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-      decoration: BoxDecoration(
-        color: cor.withValues(alpha: 0.1),
-        borderRadius: BorderRadius.circular(20),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icone, size: 16, color: cor),
-          const SizedBox(width: 6),
-          Text(
-            texto,
-            style: GoogleFonts.inter(
-              fontSize: tamanhoTexto,
-              fontWeight: FontWeight.w600,
-              color: cor,
-            ),
-          ),
-          if (iconeFinal != null) ...[
-            const SizedBox(width: 6),
-            Icon(iconeFinal, size: 14, color: cor),
-          ],
-        ],
-      ),
     );
   }
 }
@@ -1091,18 +795,36 @@ class _DialogoNomeState extends State<_DialogoNome> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: const Text('Editar dados'),
-      content: TextField(
-        controller: _controlador,
-        autofocus: true,
-        keyboardType: TextInputType.name,
-        textCapitalization: TextCapitalization.words,
-        textInputAction: TextInputAction.done,
-        onSubmitted: (_) => _salvar(),
-        decoration: InputDecoration(
-          labelText: 'Nome completo',
-          errorText: _erro,
-        ),
+      backgroundColor: CoresCampus.fundo,
+      scrollable: true,
+      title: const Text('Editar dados', style: tituloCampus),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Atualize o nome exibido na carteira.',
+            style: TextStyle(color: CoresCampus.secundario),
+          ),
+          const SizedBox(height: 20),
+          TextField(
+            controller: _controlador,
+            autofocus: true,
+            keyboardType: TextInputType.name,
+            textCapitalization: TextCapitalization.words,
+            textInputAction: TextInputAction.done,
+            onSubmitted: (_) => _salvar(),
+            decoration: InputDecoration(
+              labelText: 'Nome completo',
+              filled: true,
+              fillColor: Colors.white,
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(14),
+              ),
+              errorText: _erro,
+            ),
+          ),
+        ],
       ),
       actions: [
         TextButton(

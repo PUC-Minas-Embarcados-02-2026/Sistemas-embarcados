@@ -79,7 +79,7 @@ ou comparar embeddings:
 
 | Critério | Como é medido | Registro | Destravamento |
 |---|---|---|---|
-| Distância | distância entre os olhos / largura do frame | 0.10 – 0.20 | 0.09 – 0.22 |
+| Distância | distância entre os olhos / largura do frame | 0.10 – 0.36 | 0.09 – 0.22 |
 | Pose | yaw e pitch (0 = frontal) | yaw 0.08 / pitch 0.12 | yaw 0.14 / pitch 0.20 |
 | Nitidez | variância do Laplaciano (recorte 112x112) | ≥ 60 | ≥ 30 |
 | Acessórios | óculos e máscara | checado | não checado |

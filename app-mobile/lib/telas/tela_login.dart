@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
+
+import '../componentes/carteira_visual.dart';
+
 import 'package:flutter/services.dart';
 
 import '../servicos/autenticacao_service.dart';
@@ -85,10 +87,9 @@ class _TelaLoginState extends State<TelaLogin> {
     }
   }
 
-  static const Color _azulPrincipal = Color(0xFF0B4F8A);
-  static const Color _azulMarca = Color(0xFF083B68);
-  static const Color _textoPrincipal = Color(0xFF1F2937);
-  static const Color _textoSecundario = Color(0xFF6B7280);
+  static const Color _azulPrincipal = CoresCampus.noite;
+  static const Color _textoPrincipal = CoresCampus.noite;
+  static const Color _textoSecundario = CoresCampus.secundario;
 
   @override
   void dispose() {
@@ -99,11 +100,11 @@ class _TelaLoginState extends State<TelaLogin> {
   }
 
   OutlineInputBorder _bordaCampo({
-    Color cor = const Color(0xFFD6DEE8),
+    Color cor = CoresCampus.borda,
     double largura = 1,
   }) {
     return OutlineInputBorder(
-      borderRadius: BorderRadius.circular(12),
+      borderRadius: BorderRadius.circular(14),
       borderSide: BorderSide(color: cor, width: largura),
     );
   }
@@ -132,11 +133,7 @@ class _TelaLoginState extends State<TelaLogin> {
       keyboardType: tipoTeclado,
       textInputAction: acaoTeclado,
       cursorColor: _azulPrincipal,
-      style: GoogleFonts.inter(
-        fontSize: 14,
-        color: _textoPrincipal,
-        height: 1.4,
-      ),
+      style: TextStyle(fontSize: 14, color: _textoPrincipal, height: 1.4),
       decoration: InputDecoration(
         hintText: dica,
         suffixIcon: ocultarTexto
@@ -150,7 +147,7 @@ class _TelaLoginState extends State<TelaLogin> {
                 ),
               )
             : null,
-        hintStyle: GoogleFonts.inter(
+        hintStyle: TextStyle(
           fontSize: 14,
           color: _textoSecundario,
           height: 1.4,
@@ -172,7 +169,7 @@ class _TelaLoginState extends State<TelaLogin> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFFF7FAFC),
+      backgroundColor: CoresCampus.fundo,
       body: SafeArea(
         child: SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(24, 30, 24, 24),
@@ -185,57 +182,45 @@ class _TelaLoginState extends State<TelaLogin> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Container(
-                        width: 120,
-                        height: 34,
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFEAF3FB),
-                          borderRadius: BorderRadius.circular(17),
-                        ),
-                        child: Text(
-                          'PUC MINAS',
-                          style: GoogleFonts.inter(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700,
-                            color: _azulPrincipal,
-                            height: 1.4,
+                      const MarcaCampus(),
+                      const SizedBox(height: 28),
+                      if (!_criandoConta) ...[
+                        const PainelCredencial(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'PUC MINAS',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.bold,
+                                  color: CoresCampus.noite,
+                                ),
+                              ),
+                              SizedBox(height: 18),
+                              Text('Carteira\nde campus', style: tituloCampus),
+                            ],
                           ),
                         ),
-                      ),
-                      const SizedBox(height: 8),
+                        const SizedBox(height: 20),
+                      ],
                       Text(
-                        'PUC Access',
-                        style: GoogleFonts.inter(
-                          fontSize: 18,
-                          fontWeight: FontWeight.w600,
-                          color: _azulMarca,
-                          height: 1.4,
+                        _criandoConta ? 'Crie sua conta' : 'Entre na sua conta',
+                        style: tituloCampus.copyWith(
+                          fontSize: _criandoConta ? 34 : 26,
                         ),
                       ),
-                      const SizedBox(height: 43),
-                      Text(
-                        _criandoConta ? 'Crie sua conta' : 'Bem-vindo(a)',
-                        style: GoogleFonts.inter(
-                          fontSize: 30,
-                          fontWeight: FontWeight.w700,
-                          color: _textoPrincipal,
-                          height: 1.4,
+                      if (_criandoConta) ...[
+                        const SizedBox(height: 10),
+                        const Text(
+                          'Use seu e-mail para entrar no PUC Access.',
+                          style: TextStyle(color: CoresCampus.secundario),
                         ),
-                      ),
-                      const SizedBox(height: 7),
-                      Text(
-                        'Use uma conta do PUC Access. A senha é criada neste aplicativo.',
-                        style: GoogleFonts.inter(
-                          fontSize: 14,
-                          color: _textoSecundario,
-                          height: 1.4,
-                        ),
-                      ),
-                      const SizedBox(height: 56),
+                      ],
+                      const SizedBox(height: 24),
                       Text(
                         'E-mail',
-                        style: GoogleFonts.inter(
+                        style: TextStyle(
                           fontSize: 13,
                           fontWeight: FontWeight.w500,
                           color: _textoPrincipal,
@@ -252,7 +237,7 @@ class _TelaLoginState extends State<TelaLogin> {
                       const SizedBox(height: 14),
                       Text(
                         'Senha',
-                        style: GoogleFonts.inter(
+                        style: TextStyle(
                           fontSize: 13,
                           fontWeight: FontWeight.w500,
                           color: _textoPrincipal,
@@ -262,7 +247,9 @@ class _TelaLoginState extends State<TelaLogin> {
                       const SizedBox(height: 7),
                       _criarCampo(
                         controlador: _controladorSenha,
-                        dica: '••••••••',
+                        dica: _criandoConta
+                            ? 'Pelo menos 6 caracteres'
+                            : '••••••••',
                         ocultarTexto: true,
                         validar: (valor) {
                           if (valor == null || valor.isEmpty) {
@@ -305,7 +292,7 @@ class _TelaLoginState extends State<TelaLogin> {
                             ),
                             child: Text(
                               'Esqueci minha senha',
-                              style: GoogleFonts.inter(
+                              style: TextStyle(
                                 fontSize: 13,
                                 fontWeight: FontWeight.w500,
                                 height: 1.4,
@@ -316,22 +303,20 @@ class _TelaLoginState extends State<TelaLogin> {
                       const SizedBox(height: 14),
                       SizedBox(
                         width: double.infinity,
-                        height: 52,
+                        height: 54,
                         child: ElevatedButton(
                           onPressed: _ocupado ? null : _enviar,
                           style: ElevatedButton.styleFrom(
                             backgroundColor: _azulPrincipal,
                             foregroundColor: Colors.white,
                             elevation: 0,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(12),
-                            ),
+                            shape: const StadiumBorder(),
                           ),
                           child: Text(
                             _ocupado
                                 ? 'Aguarde...'
                                 : (_criandoConta ? 'Criar conta' : 'Entrar'),
-                            style: GoogleFonts.inter(
+                            style: TextStyle(
                               fontSize: 15,
                               fontWeight: FontWeight.w600,
                               height: 1.4,
@@ -341,6 +326,11 @@ class _TelaLoginState extends State<TelaLogin> {
                       ),
                       const SizedBox(height: 12),
                       TextButton(
+                        style: TextButton.styleFrom(
+                          minimumSize: const Size(double.infinity, 54),
+                          backgroundColor: CoresCampus.menta,
+                          foregroundColor: CoresCampus.noite,
+                        ),
                         onPressed: _ocupado
                             ? null
                             : () => setState(() {
@@ -351,9 +341,7 @@ class _TelaLoginState extends State<TelaLogin> {
                                 _mensagem = null;
                               }),
                         child: Text(
-                          _criandoConta
-                              ? 'Já tenho uma conta'
-                              : 'Criar uma conta',
+                          _criandoConta ? 'Já tenho uma conta' : 'Criar conta',
                         ),
                       ),
                       if (_mensagem != null)

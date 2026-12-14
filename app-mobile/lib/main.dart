@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
+
+import 'componentes/carteira_visual.dart';
+
 import 'package:firebase_core/firebase_core.dart';
 
 import 'firebase_options.dart';
@@ -24,9 +26,26 @@ class PucAccessApp extends StatelessWidget {
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
         useMaterial3: true,
-        scaffoldBackgroundColor: const Color(0xFFF7FAFC),
-        colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF0B4F8A)),
-        textTheme: GoogleFonts.interTextTheme(),
+        scaffoldBackgroundColor: CoresCampus.fundo,
+        colorScheme: ColorScheme.fromSeed(seedColor: CoresCampus.noite)
+            .copyWith(
+              primary: CoresCampus.noite,
+              onPrimary: Colors.white,
+              secondary: CoresCampus.noite,
+              secondaryContainer: CoresCampus.menta,
+              onSecondaryContainer: CoresCampus.noite,
+              surface: CoresCampus.fundo,
+              onSurface: CoresCampus.noite,
+              outline: CoresCampus.borda,
+            ),
+        appBarTheme: const AppBarTheme(
+          backgroundColor: CoresCampus.fundo,
+          foregroundColor: CoresCampus.noite,
+          surfaceTintColor: Colors.transparent,
+          centerTitle: false,
+          elevation: 0,
+        ),
+        fontFamily: 'Inter',
       ),
       home: ControleSessao(autenticacao: AutenticacaoService()),
     );

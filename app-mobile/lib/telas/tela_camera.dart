@@ -2,7 +2,8 @@ import 'dart:typed_data';
 
 import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
+
+import '../componentes/carteira_visual.dart';
 
 import '../servicos/foto_util.dart';
 import 'tela_orientacao_foto.dart';
@@ -15,7 +16,7 @@ class TelaCamera extends StatefulWidget {
 }
 
 class _TelaCameraState extends State<TelaCamera> {
-  static const Color _azul = Color(0xFF0B4F8A);
+  static const Color _azul = CoresCampus.noite;
 
   CameraController? _controlador;
   List<CameraDescription> _cameras = const [];
@@ -99,7 +100,8 @@ class _TelaCameraState extends State<TelaCamera> {
 
     setState(() {
       _carregando = false;
-      _erro = 'Não foi possível abrir a câmera. '
+      _erro =
+          'Não foi possível abrir a câmera. '
           'Confira a permissão de câmera do aplicativo e se outro '
           'aplicativo está usando a câmera.\n\nDetalhes: $erro';
     });
@@ -164,29 +166,13 @@ class _TelaCameraState extends State<TelaCamera> {
   }
 
   Widget _previa(CameraController controlador) {
-    // O CameraPreview já calcula a própria proporção conforme a orientação.
-    // Não pode ser envolvido em outro AspectRatio, senão a imagem estica.
-    final retrato = MediaQuery.orientationOf(context) == Orientation.portrait;
-    final proporcao = retrato
-        ? 1 / controlador.value.aspectRatio
-        : controlador.value.aspectRatio;
-
-    return AspectRatio(
-      aspectRatio: 3 / 4,
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(16),
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(24),
+      child: CameraPreview(
+        controlador,
         child: Stack(
           fit: StackFit.expand,
           children: [
-            FittedBox(
-              fit: BoxFit.cover,
-              clipBehavior: Clip.hardEdge,
-              child: SizedBox(
-                width: 1000 * proporcao,
-                height: 1000,
-                child: CameraPreview(controlador),
-              ),
-            ),
             const CustomPaint(painter: _GuiaOvalPainter()),
             if (_temFrontalETraseira)
               Positioned(
@@ -199,7 +185,7 @@ class _TelaCameraState extends State<TelaCamera> {
                       : 'Usar câmera traseira',
                   icon: const Icon(Icons.cameraswitch_outlined),
                   style: IconButton.styleFrom(
-                    backgroundColor: Colors.black54,
+                    backgroundColor: CoresCampus.noite,
                     foregroundColor: Colors.white,
                   ),
                 ),
@@ -219,121 +205,122 @@ class _TelaCameraState extends State<TelaCamera> {
     final controlador = _controlador;
 
     return Scaffold(
-      backgroundColor: const Color(0xFFF7FAFC),
+      backgroundColor: CoresCampus.fundo,
       appBar: AppBar(
-        title: const Text('Capturar rosto'),
-        backgroundColor: _azul,
-        foregroundColor: Colors.white,
+        title: const Text('Foto de acesso'),
+        backgroundColor: CoresCampus.fundo,
+        foregroundColor: CoresCampus.noite,
       ),
       body: _carregando
           ? const Center(child: CircularProgressIndicator())
           : _erro != null
-              ? Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Text(_erro!, textAlign: TextAlign.center),
-                  ),
-                )
-              : controlador == null
-                  ? const Center(child: Text('Câmera indisponível.'))
-                  : SafeArea(
-                      child: Center(
-                        child: ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 600),
-                          child: Column(
-                            children: [
-                              Padding(
-                                padding:
-                                    const EdgeInsets.fromLTRB(24, 16, 24, 12),
-                                child: Text(
-                                  _usandoTraseira
-                                      ? 'Enquadre o rosto de quem está se '
-                                          'cadastrando dentro do oval.'
-                                      : 'Encaixe o rosto dentro do oval, de '
-                                          'frente e com o rosto inteiro '
-                                          'visível.',
-                                  textAlign: TextAlign.center,
-                                  style: GoogleFonts.inter(
-                                    fontSize: 15,
-                                    fontWeight: FontWeight.w500,
-                                    color: const Color(0xFF1F2937),
-                                  ),
-                                ),
-                              ),
-                              Expanded(
-                                child: Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 24,
-                                  ),
-                                  child: Center(child: _previa(controlador)),
-                                ),
-                              ),
-                              Padding(
-                                padding:
-                                    const EdgeInsets.fromLTRB(24, 12, 24, 4),
-                                child: Text(
-                                  _usandoTraseira
-                                      ? 'Câmera traseira: outra pessoa pode '
-                                          'tirar a foto de quem está se '
-                                          'cadastrando.'
-                                      : 'Sem óculos, boné ou máscara · boa '
-                                          'iluminação · só você na imagem',
-                                  textAlign: TextAlign.center,
-                                  style: GoogleFonts.inter(
-                                    fontSize: 12,
-                                    color: const Color(0xFF6B7280),
-                                  ),
-                                ),
-                              ),
-                              Padding(
-                                padding: const EdgeInsets.all(24),
-                                child: SizedBox(
-                                  width: double.infinity,
-                                  height: 52,
-                                  child: ElevatedButton.icon(
-                                    onPressed:
-                                        _capturando ? null : _capturarFoto,
-                                    icon: _capturando
-                                        ? const SizedBox(
-                                            width: 18,
-                                            height: 18,
-                                            child: CircularProgressIndicator(
-                                              strokeWidth: 2,
-                                              color: Colors.white,
-                                            ),
-                                          )
-                                        : const Icon(Icons.camera_alt),
-                                    label: Text(
-                                      _capturando
-                                          ? 'Processando foto...'
-                                          : 'Tirar foto',
-                                    ),
-                                    style: ElevatedButton.styleFrom(
-                                      backgroundColor: _azul,
-                                      foregroundColor: Colors.white,
-                                      shape: RoundedRectangleBorder(
-                                        borderRadius: BorderRadius.circular(12),
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ],
+          ? Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Text(_erro!, textAlign: TextAlign.center),
+              ),
+            )
+          : controlador == null
+          ? const Center(child: Text('Câmera indisponível.'))
+          : SafeArea(
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 390),
+                  child: SingleChildScrollView(
+                    child: Column(
+                      children: [
+                        const Padding(
+                          padding: EdgeInsets.fromLTRB(24, 12, 24, 0),
+                          child: EtapaCadastro(2, 'FOTO DE ACESSO'),
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(24, 16, 24, 12),
+                          child: Align(
+                            alignment: Alignment.centerLeft,
+                            child: Text(
+                              _usandoTraseira
+                                  ? 'Centralize o rosto'
+                                  : 'Centralize seu rosto',
+                              style: tituloCampus,
+                            ),
                           ),
                         ),
-                      ),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 24),
+                          child: Center(
+                            child: ConstrainedBox(
+                              constraints: BoxConstraints(
+                                maxHeight:
+                                    MediaQuery.sizeOf(context).height * 0.48,
+                              ),
+                              child: _previa(controlador),
+                            ),
+                          ),
+                        ),
+                        Container(
+                          width: double.infinity,
+                          margin: const EdgeInsets.fromLTRB(24, 14, 24, 0),
+                          padding: const EdgeInsets.all(14),
+                          decoration: BoxDecoration(
+                            color: CoresCampus.menta,
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                          child: const Text(
+                            'Alinhe os cantos externos dos olhos às duas marcas. Se os olhos ficarem para fora delas, afaste-se da câmera.',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(color: CoresCampus.noite),
+                          ),
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.all(24),
+                          child: SizedBox(
+                            width: double.infinity,
+                            height: 52,
+                            child: ElevatedButton.icon(
+                              onPressed: _capturando ? null : _capturarFoto,
+                              icon: _capturando
+                                  ? const SizedBox(
+                                      width: 18,
+                                      height: 18,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                        color: Colors.white,
+                                      ),
+                                    )
+                                  : const Icon(Icons.camera_alt),
+                              label: Text(
+                                _capturando
+                                    ? 'Processando foto...'
+                                    : 'Tirar foto',
+                              ),
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: _azul,
+                                foregroundColor: Colors.white,
+                                shape: const StadiumBorder(),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
+                  ),
+                ),
+              ),
+            ),
     );
   }
 }
 
-/// Escurece a área fora do oval e desenha o contorno do guia.
+/// Contorno duplo sobre a prévia da câmera.
 class _GuiaOvalPainter extends CustomPainter {
   const _GuiaOvalPainter();
 
   @override
   void paint(Canvas canvas, Size size) {
-    final largura = size.width * 0.72;
+    // Na v0.5 o registro aceita entre 10% e 36% da largura da foto
+    // entre os cantos externos dos olhos. As marcas orientam uma captura mais próxima.
+    final distanciaOlhos = size.width * 0.28;
+    final largura = distanciaOlhos * 1.75;
     final altura = largura * 1.3;
     final oval = Rect.fromCenter(
       center: Offset(size.width / 2, size.height * 0.46),
@@ -341,12 +328,22 @@ class _GuiaOvalPainter extends CustomPainter {
       height: altura,
     );
 
-    final fundo = Path.combine(
-      PathOperation.difference,
-      Path()..addRect(Offset.zero & size),
-      Path()..addOval(oval),
+    final alturaOlhos = oval.top + altura * 0.43;
+    for (final lado in [-1, 1]) {
+      final centro = Offset(
+        oval.center.dx + lado * distanciaOlhos / 2,
+        alturaOlhos,
+      );
+      canvas.drawCircle(centro, 3.5, Paint()..color = CoresCampus.noite);
+      canvas.drawCircle(centro, 2, Paint()..color = Colors.white);
+    }
+    canvas.drawOval(
+      oval.inflate(4),
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2
+        ..color = CoresCampus.turquesa,
     );
-    canvas.drawPath(fundo, Paint()..color = const Color(0x8C000000));
     canvas.drawOval(
       oval,
       Paint()

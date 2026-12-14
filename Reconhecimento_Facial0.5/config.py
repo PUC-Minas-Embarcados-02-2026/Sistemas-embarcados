@@ -17,7 +17,7 @@ LIMIAR_SIMILARIDADE = 0.85
 # (referência: antiga faixa de bbox 0.15~0.70 equivalia a ~0.06~0.28 em distância entre olhos)
 # REGISTRO: faixa estreita, pois define o embedding de referência.
 REGISTRO_DIST_OLHOS_MIN = 0.10  # abaixo -> longe demais
-REGISTRO_DIST_OLHOS_MAX = 0.20  # acima  -> perto demais
+REGISTRO_DIST_OLHOS_MAX = 0.36  # acima  -> perto demais
 # DESTRAVAMENTO: faixa mais tolerante.
 DESTRAVAMENTO_DIST_OLHOS_MIN = 0.09
 DESTRAVAMENTO_DIST_OLHOS_MAX = 0.22

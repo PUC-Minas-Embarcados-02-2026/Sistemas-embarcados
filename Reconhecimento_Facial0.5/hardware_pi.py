@@ -2,7 +2,6 @@
 hardware_pi.py
 
 Controle direto dos periféricos na Raspberry Pi 5 (sem Arduino):
-  - Servo motor (catraca): via gpiozero + lgpio (compatível com chip RP1 da Pi 5)
   - Display LCD 16x2 I2C (PCF8574T, endereço 0x27): via RPLCD + smbus2
   - Leitor RFID/NFC MFRC522 (SPI0): via mfrc522 (com rpi-lgpio e pin_mode=GPIO.BCM)
     com suporte a cartões RFID físicos (UID) e celulares Android via NFC HCE (ISO-DEP)
@@ -109,76 +108,6 @@ class ControladorDisplayLCD:
                     pass
                 self._lcd = None
                 self.ativo = False
-
-
-class ControladorServo:
-    """Controla o servo motor da catraca via gpiozero/lgpio na Raspberry Pi 5."""
-
-    def __init__(self, simular: bool = False):
-        self.simular = simular
-        self.ativo = False
-        self._servo = None
-        self._ocupado = threading.Lock()
-
-        if not simular:
-            try:
-                from gpiozero import AngularServo  # type: ignore
-
-                pin_factory = None
-                try:
-                    from gpiozero.pins.lgpio import LGPIOFactory  # type: ignore
-
-                    pin_factory = LGPIOFactory()
-                except Exception:
-                    pin_factory = None
-
-                self._servo = AngularServo(
-                    config.GPIO_SERVO,
-                    min_angle=0,
-                    max_angle=180,
-                    min_pulse_width=0.0005,
-                    max_pulse_width=0.0025,
-                    pin_factory=pin_factory,
-                )
-                self._servo.angle = config.SERVO_ANGULO_FECHADO
-                self.ativo = True
-                print(f"[SERVO] Conectado no GPIO {config.GPIO_SERVO} (BCM).")
-            except Exception as erro:
-                print(f"[SERVO] Modo simulado ({type(erro).__name__}: {erro}).")
-
-    def abrir_async(self, tempo_aberta: float | None = None):
-        """Abre a catraca em thread separada para não travar a câmera."""
-        duracao = config.SERVO_TEMPO_ABERTO if tempo_aberta is None else tempo_aberta
-
-        def _ciclo():
-            if not self._ocupado.acquire(blocking=False):
-                return
-            try:
-                if self.ativo and self._servo is not None:
-                    self._servo.angle = config.SERVO_ANGULO_ABERTO
-                    time.sleep(duracao)
-                    self._servo.angle = config.SERVO_ANGULO_FECHADO
-                else:
-                    print(f"[SERVO SIM] Catraca ABERTA ({config.SERVO_ANGULO_ABERTO}°) por {duracao:.1f}s...")
-                    time.sleep(duracao)
-                    print(f"[SERVO SIM] Catraca FECHADA ({config.SERVO_ANGULO_FECHADO}°).")
-            except Exception as erro:
-                print(f"[SERVO ERRO] Falha ao acionar servo: {erro}")
-            finally:
-                self._ocupado.release()
-
-        t = threading.Thread(target=_ciclo, daemon=True)
-        t.start()
-
-    def fechar(self):
-        if self.ativo and self._servo is not None:
-            try:
-                self._servo.angle = config.SERVO_ANGULO_FECHADO
-                self._servo.close()
-            except Exception:
-                pass
-            self._servo = None
-            self.ativo = False
 
 
 # Protocolo ISO-DEP (ISO 14443-4) compatível com CartaoAcessoNfc.kt (Android HCE)
@@ -452,21 +381,19 @@ class LeitorRFIDPi:
 
 
 class HardwareCatraca:
-    """Fachada unificada de Servo + Display LCD + RFID direto na Raspberry Pi 5."""
+    """Fachada unificada de Display LCD + RFID/NFC direto na Raspberry Pi 5."""
 
     def __init__(self, simular: bool = False):
         self.display = ControladorDisplayLCD(simular=simular)
-        self.servo = ControladorServo(simular=simular)
         self.rfid = LeitorRFIDPi(simular=simular)
 
     @property
     def acionamento_fisico(self) -> bool:
-        return self.servo.ativo
+        return False
 
     def liberar_acesso(self, nome: str, via: str = "facial"):
         print(f"[CATRACA] Acesso liberado para '{nome}' via {via}.")
         self.display.mostrar_boas_vindas(nome)
-        self.servo.abrir_async()
 
     def negar_acesso(self, detalhe: str = "Tente novamente"):
         print(f"[CATRACA] Acesso negado ({detalhe}).")
@@ -480,7 +407,6 @@ class HardwareCatraca:
 
     def status_resumo(self) -> str:
         partes = [
-            f"Servo:{'ON' if self.servo.ativo else 'SIM'}",
             f"LCD:{'ON' if self.display.ativo else 'SIM'}",
             f"RFID:{'ON' if self.rfid.ativo else 'SIM'}",
         ]
@@ -488,5 +414,4 @@ class HardwareCatraca:
 
     def fechar(self):
         self.rfid.fechar()
-        self.servo.fechar()
         self.display.fechar()

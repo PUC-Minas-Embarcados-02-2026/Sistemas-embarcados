@@ -14,12 +14,21 @@ grpcio-status==1.62.3
 # =============================================================================
 # HARDWARE NA RASPBERRY PI 5 (instalar somente na Pi 5, Linux ARM)
 # =============================================================================
-# 1) Habilitar I2C e SPI: sudo raspi-config -> Interface Options -> I2C e SPI
-# 2) Instalar pacotes de sistema (expostos na .venv via --system-site-packages):
+# Recomendado: use o script automatico que instala apenas o necessario na Pi 5:
+#      chmod +x instalar_dependencias_pi5.sh
+#      sudo ./instalar_dependencias_pi5.sh
+#
+# Instalacao manual equivalente (LCD I2C3 + RFID/NFC SPI0, sem servo):
+# 1) Habilitar SPI, I2C e overlay I2C3 em /boot/firmware/config.txt:
+#      dtparam=spi=on
+#      dtparam=i2c_arm=on
+#      dtoverlay=i2c3-pi5,pins_22_23
+# 2) Pacotes de sistema (expostos na .venv via --system-site-packages):
 #      sudo apt update
-#      sudo apt install -y python3-lgpio python3-rpi-lgpio python3-smbus i2c-tools swig liblgpio-dev
-# 3) Instalar drivers Python na .venv:
-#      pip install gpiozero rpi-lgpio RPLCD smbus2 mfrc522 spidev
+#      sudo apt install -y python3-venv python3-lgpio python3-rpi-lgpio python3-spidev i2c-tools libgl1 libglib2.0-0
+# 3) Drivers Python na .venv (instale mfrc522 com --no-deps para nao sobrescrever rpi-lgpio):
+#      pip install RPLCD smbus2
+#      pip install --no-deps mfrc522
 #
 # Dependencias opcionais da pasta ../database (somente se usar api.py ou nfc_serial.py):
 #   pip install flask pyserial

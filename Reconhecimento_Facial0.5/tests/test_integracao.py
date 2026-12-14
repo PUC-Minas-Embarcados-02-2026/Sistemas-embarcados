@@ -301,7 +301,7 @@ def test_hardware_catraca_modo_simulado_e_formatacao():
     hw = HardwareCatraca(simular=True)
     assert hw.acionamento_fisico is False
     assert hw.ler_rfid() is None
-    assert 'Servo:SIM' in hw.status_resumo()
+    assert 'LCD:SIM' in hw.status_resumo() and 'RFID:SIM' in hw.status_resumo()
     hw.liberar_acesso('João', via='facial')
     hw.negar_acesso('Cartao invalido')
     hw.fechar()

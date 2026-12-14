@@ -3,7 +3,7 @@
 **Integração real com app/Firebase + qualidade v0.5 + hardware direto na Raspberry Pi 5 (sem Arduino):**
 - Execute `baixar_modelo.py` (uma vez) para baixar o reconhecedor InsightFace ONNX (`w600k_mbf.onnx`).
 - Execute `integracao_firebase.py` para validar fotos do app com os filtros da v0.5 (distância entre olhos, pose, nitidez e acessórios) e gerar embeddings no Firestore.
-- Execute `catraca_firebase.py` para reconhecer pela webcam (com filtros de qualidade da v0.5) e controlar **diretamente na Raspberry Pi 5** o **servo motor** (GPIO/lgpio), o **display LCD 16x2 I2C** (PCF8574T) e o **leitor RFID/NFC MFRC522** (SPI0 — cartões RFID físicos por UID e celulares Android via NFC HCE / `passesNfc`).
+- Execute `catraca_firebase.py` para reconhecer pela webcam (com filtros de qualidade da v0.5) e controlar **diretamente na Raspberry Pi 5** o **display LCD 16x2 I2C** (PCF8574T) e o **leitor RFID/NFC MFRC522** (SPI0 — cartões RFID físicos por UID e celulares Android via NFC HCE / `passesNfc`).
 - Veja também [ENTREGA_FACIAL.md](../ENTREGA_FACIAL.md) para o roteiro completo da integração com Firebase.
 
 Protótipo do trabalho da disciplina de Sistemas Embarcados (catraca/totem com
@@ -13,13 +13,14 @@ acessórios) e destravamento da catraca (facial + RFID simultâneo).
 
 ## Estrutura
 
-- `config.py` — limiares, caminhos e pinagem da Raspberry Pi 5 (Servo, LCD I2C e RFID SPI)
-- `hardware_pi.py` — controle direto na Raspberry Pi 5: Servo (`gpiozero`/`lgpio`), LCD 16x2 I2C (`RPLCD`/`smbus2`) e leitor MFRC522 (`mfrc522`/`spidev` em modo `GPIO.BCM`) para cartões RFID físicos e NFC HCE (ISO-DEP) do celular, com modo simulado automático no PC
+- `config.py` — limiares, caminhos e pinagem da Raspberry Pi 5 (LCD I2C e RFID/NFC SPI)
+- `hardware_pi.py` — controle direto na Raspberry Pi 5: LCD 16x2 I2C (`RPLCD`/`smbus2`) e leitor MFRC522 (`mfrc522`/`spidev` em modo `GPIO.BCM`) para cartões RFID físicos e NFC HCE (ISO-DEP) do celular, com modo simulado automático no PC
 - `face_utils.py` — detecção de rostos, distância (entre olhos), pose (`yaw`/`pitch`), nitidez (Laplaciano) e heurísticas de acessórios (óculos por bordas Sobel, máscara por variância de `z`) via MediaPipe Face Landmarker
 - `facial_real.py` — motor unificado (MediaPipe + filtros da v0.5 + alinhamento ArcFace + InsightFace ONNX `w600k_mbf.onnx` 512d) usado na integração Firebase
 - `banco_facial.py` — contrato Firestore para `usuarios`, `visitantes` (facial e cartão RFID), passes temporários `passesNfc` (NFC HCE) e registro transacional em `acessos`
 - `integracao_firebase.py` — escuta fotos do app no Firestore, aplica os filtros de qualidade/acessórios e grava o embedding ONNX
-- `catraca_firebase.py` — catraca integrada na Pi 5 (modo contínuo 24/7 headless): webcam + filtros v0.5 + ONNX + Firebase + Servo + LCD + RFID/NFC simultâneo, com reconexão automática de rede/câmera
+- `catraca_firebase.py` — catraca integrada na Pi 5 (modo contínuo 24/7 headless): webcam + filtros v0.5 + ONNX + Firebase + LCD + RFID/NFC simultâneo, com reconexão automática de rede/câmera
+- `instalar_dependencias_pi5.sh` — instala apenas as dependências necessárias na Raspberry Pi 5 (pacotes `apt`, `.venv`, drivers LCD/RFID, modelo ONNX e configuração SPI/I2C3)
 - `instalar_servico_pi5.sh` — instala os dois serviços `systemd` (`catraca.service` e `integracao-facial.service`) para iniciar automaticamente no boot da Raspberry Pi 5, sem necessidade de login
 - `baixar_modelo.py` — baixa e valida por SHA-256 o modelo `modelos/w600k_mbf.onnx`
 - `requirements.txt` — dependências Python (versões pinadas) e instruções para os drivers da Pi 5
@@ -29,24 +30,19 @@ acessórios) e destravamento da catraca (facial + RFID simultâneo).
 
 | Periférico | Interface | Pinos BCM (Físico) |
 |---|---|---|
-| **Servo motor** | PWM (`gpiozero`/`lgpio`) | `GPIO 18` (pino 12) + 5V externo + GND comum |
-| **Display LCD 16x2 (PCF8574T)** | I2C1 (`0x27`) | `SDA = GPIO 2` (pino 3), `SCL = GPIO 3` (pino 5) |
-| **Leitor RFID MFRC522** | SPI0 | `SDA/CE0 = GPIO 8` (pino 24), `SCK = GPIO 11` (pino 23), `MOSI = GPIO 10` (pino 19), `MISO = GPIO 9` (pino 21), `RST = GPIO 25` (pino 22), `3.3V` e `GND` |
+| **Display LCD 16x2 (PCF8574T)** | I2C3 (`0x27`) | `VCC = 5V` (pino 4), `SDA = GPIO 22` (pino 15), `SCL = GPIO 23` (pino 16), `GND` (pino 9) |
+| **Leitor RFID MFRC522** | SPI0 | `SDA/CE0 = GPIO 8` (pino 24), `SCK = GPIO 11` (pino 23), `MOSI = GPIO 10` (pino 19), `MISO = GPIO 9` (pino 21), `RST = GPIO 25` (pino 22), `3.3V` (pino 17) e `GND` (pino 20) |
 
-*(Habilite I2C e SPI na Pi 5 com `sudo raspi-config` → Interface Options.)*
+*(Habilite I2C e SPI na Pi 5 com `sudo raspi-config` → Interface Options e adicione `dtoverlay=i2c3-pi5,pins_22_23` em `/boot/firmware/config.txt` para usar o I2C3 nos pinos 15/16, deixando os pinos 1–6 livres para a ventoinha.)*
 
 ## Como rodar (Raspberry Pi 5 + Firebase + ONNX)
 
-Na **Raspberry Pi 5**, habilite I2C/SPI (`sudo raspi-config`), instale os pacotes de sistema e crie a `.venv` com `--system-site-packages` (para enxergar `python3-lgpio` e `python3-smbus` do `apt`):
+Na **Raspberry Pi 5**, rode o script de instalação que configura SPI, I2C3 (pinos 15 e 16), pacotes mínimos de sistema, `.venv` e o modelo ONNX:
 
 ```bash
-sudo apt update
-sudo apt install -y python3-lgpio python3-rpi-lgpio python3-smbus i2c-tools swig liblgpio-dev
-python3 -m venv --system-site-packages .venv
-source .venv/bin/activate
-pip install -r requirements.txt
-pip install gpiozero rpi-lgpio RPLCD smbus2 mfrc522 spidev
-python baixar_modelo.py
+cd Reconhecimento_Facial0.5
+chmod +x instalar_dependencias_pi5.sh
+sudo ./instalar_dependencias_pi5.sh
 ```
 
 Para testes em **PC/Windows** (modo simulado de hardware):
@@ -140,7 +136,7 @@ ajuste os limiares em `config.py`.
    limiares de acessórios em `config.py` com testes reais na distância e câmera
    definitivas da catraca.
 2. **Validar em bancada na Raspberry Pi 5** os ângulos do servo (`SERVO_ANGULO_FECHADO`/`ABERTO`),
-   o endereço I2C do LCD (`i2cdetect -y 1`, padrão `0x27`) e a leitura do MFRC522 via SPI0.
+   o endereço I2C do LCD (`i2cdetect -y 3`, padrão `0x27`) e a leitura do MFRC522 via SPI0.
 3. Opcional, se sobrar tempo: treinar um classificador leve (MobileNetV2) para
    detecção de óculos/máscara em vez das heurísticas atuais.
 

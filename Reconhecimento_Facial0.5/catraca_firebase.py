@@ -3,7 +3,7 @@
 Fluxo na Raspberry Pi 5:
   - Webcam -> filtros de qualidade v0.5 -> ONNX -> Firebase (usuarios/visitantes)
   - Leitura contínua do MFRC522 (SPI0): cartão RFID físico (UID) e celular NFC (HCE / passesNfc)
-  - Acionamento direto do Display LCD 16x2 I2C (PCF8574T) e do Servo Motor (GPIO/lgpio)
+  - Acionamento direto do Display LCD 16x2 I2C (PCF8574T)
 
 Projetado para rodar via systemd no boot da Pi 5 sem login (com reconexão
 automática de câmera/rede e encerramento limpo via SIGTERM/SIGINT).
@@ -59,7 +59,7 @@ def main():
     parser.add_argument('--margem', type=float, default=0.08)
     parser.add_argument('--dispositivo', default='raspberry_pi_5')
     parser.add_argument('--simular-hardware', action='store_true', default=config.SIMULAR_HARDWARE,
-                        help='Força modo simulado para Servo, LCD e RFID (automático no PC).')
+                        help='Força modo simulado para LCD e RFID (automático no PC).')
     parser.add_argument('--sem-janela', action='store_true',
                         help='Executa sem janela OpenCV (automático no Linux sem monitor/login).')
     parser.add_argument('--com-janela', action='store_true',

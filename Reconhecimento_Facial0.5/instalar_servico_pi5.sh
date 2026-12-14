@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Instala e ativa os dois serviços systemd na Raspberry Pi 5:
-#   1) catraca.service           -> catraca_firebase.py --sem-janela (desbloqueio facial/RFID + LCD + Servo)
+#   1) catraca.service           -> catraca_firebase.py --sem-janela (desbloqueio facial/RFID + LCD)
 #   2) integracao-facial.service -> integracao_firebase.py (valida fotos enviadas pelo app no Firestore)
 #
 # Ambos iniciam automaticamente no boot da Raspberry Pi 5, sem necessidade de fazer login.

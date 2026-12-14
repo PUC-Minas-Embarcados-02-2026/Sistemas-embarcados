@@ -42,18 +42,13 @@ FRAME_HEIGHT = 480
 # Baixar de: https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/latest/face_landmarker.task
 MODELO_FACE_LANDMARKER = str(Path(__file__).parent / "face_landmarker.task")
 
-# --- Hardware direto na Raspberry Pi 5 (Servo, LCD I2C e RFID SPI) ---
+# --- Hardware direto na Raspberry Pi 5 (LCD I2C e RFID/NFC SPI) ---
 # Deixe False na Raspberry Pi 5 (em PC/Windows entra em modo simulado automaticamente).
 SIMULAR_HARDWARE = False
 
-# Servo motor da catraca (numeração BCM; GPIO 18 = pino físico 12)
-GPIO_SERVO = 18
-SERVO_ANGULO_FECHADO = 0
-SERVO_ANGULO_ABERTO = 90
-SERVO_TEMPO_ABERTO = 3.0
-
-# Display LCD 16x2 via I2C (PCF8574T; bus 1: GPIO 2 = SDA / pino 3, GPIO 3 = SCL / pino 5)
-LCD_I2C_PORTA = 1
+# Display LCD 16x2 via I2C3 (PCF8574T; bus 3: GPIO 22 = SDA / pino 15, GPIO 23 = SCL / pino 16)
+# Requer em /boot/firmware/config.txt na Pi 5: dtoverlay=i2c3-pi5,pins_22_23
+LCD_I2C_PORTA = 3
 LCD_I2C_ENDERECO = 0x27
 LCD_EXPANDER = "PCF8574"
 LCD_COLUNAS = 16

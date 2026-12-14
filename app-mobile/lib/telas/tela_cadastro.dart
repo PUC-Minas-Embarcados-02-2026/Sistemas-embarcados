@@ -2,9 +2,7 @@ import 'dart:typed_data';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
-
-import '../componentes/carteira_visual.dart';
-
+import 'package:google_fonts/google_fonts.dart';
 
 import '../servicos/autenticacao_service.dart';
 import '../componentes/botao_sair.dart';
@@ -45,10 +43,10 @@ class _TelaCadastroState extends State<TelaCadastro> {
   bool _jaCadastrado = false;
   Uint8List? _fotoRosto;
 
-  static const Color _azulPrincipal = CoresCampus.noite;
-  static const Color _textoPrincipal = CoresCampus.noite;
-  static const Color _textoSecundario = CoresCampus.secundario;
-  static const Color _borda = CoresCampus.borda;
+  static const Color _azulPrincipal = Color(0xFF0B4F8A);
+  static const Color _textoPrincipal = Color(0xFF1F2937);
+  static const Color _textoSecundario = Color(0xFF6B7280);
+  static const Color _borda = Color(0xFFD6DEE8);
 
   @override
   void initState() {
@@ -279,7 +277,7 @@ class _TelaCadastroState extends State<TelaCadastro> {
     }
 
     return Scaffold(
-      backgroundColor: CoresCampus.fundo,
+      backgroundColor: const Color(0xFFF7FAFC),
       body: SafeArea(
         child: SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(24, 20, 24, 24),
@@ -292,21 +290,78 @@ class _TelaCadastroState extends State<TelaCadastro> {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      const Flexible(child: MarcaCampus()),
                       BotaoSair(
                         aoSair: widget.aoSair,
                         habilitado: !_salvando && !_abrindoCamera,
                       ),
+                      Text(
+                        'CADASTRO',
+                        style: GoogleFonts.inter(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                          color: _azulPrincipal,
+                        ),
+                      ),
                     ],
                   ),
-                  const SizedBox(height: 20),
-                  const EtapaCadastro(1, 'DADOS PESSOAIS'),
-                  const SizedBox(height: 28),
-                  const Text('Seu cadastro', style: tituloCampus),
-                  const SizedBox(height: 24),
+                  const SizedBox(height: 18),
+                  Text(
+                    _criacaoConfirmada
+                        ? 'Seu cadastro'
+                        : 'Complete seu cadastro',
+                    style: GoogleFonts.inter(
+                      fontSize: 27,
+                      fontWeight: FontWeight.w700,
+                      color: _textoPrincipal,
+                    ),
+                  ),
+                  const SizedBox(height: 7),
+                  Text(
+                    widget.usuario.email,
+                    style: GoogleFonts.inter(
+                      fontSize: 12,
+                      color: _textoSecundario,
+                    ),
+                  ),
+                  const SizedBox(height: 7),
+                  Text(
+                    'Escolha seu perfil, informe seu nome e capture uma '
+                    'foto do rosto.',
+                    style: GoogleFonts.inter(
+                      fontSize: 14,
+                      color: _textoSecundario,
+                    ),
+                  ),
+                  const SizedBox(height: 18),
+                  Text(
+                    'Eu sou',
+                    style: GoogleFonts.inter(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w500,
+                      color: _textoPrincipal,
+                    ),
+                  ),
+                  const SizedBox(height: 7),
+                  SeletorPerfil(
+                    selecionado: _perfil,
+                    habilitado: !_salvando,
+                    aoEscolher: (perfil) => setState(() => _perfil = perfil),
+                  ),
+                  if (_perfil == PerfilUsuario.funcionario) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      'Funcionários podem cadastrar visitantes depois que o '
+                      'próprio cadastro estiver ativo.',
+                      style: GoogleFonts.inter(
+                        fontSize: 11,
+                        color: _textoSecundario,
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 18),
                   Text(
                     'Nome completo',
-                    style: TextStyle(
+                    style: GoogleFonts.inter(
                       fontSize: 13,
                       fontWeight: FontWeight.w500,
                       color: _textoPrincipal,
@@ -320,7 +375,7 @@ class _TelaCadastroState extends State<TelaCadastro> {
                     textCapitalization: TextCapitalization.words,
                     textInputAction: TextInputAction.done,
                     cursorColor: _azulPrincipal,
-                    style: TextStyle(
+                    style: GoogleFonts.inter(
                       fontSize: 14,
                       color: _textoPrincipal,
                     ),
@@ -343,37 +398,7 @@ class _TelaCadastroState extends State<TelaCadastro> {
                     ),
                   ),
                   const SizedBox(height: 18),
-                  Text(
-                    'Eu sou',
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w500,
-                      color: _textoPrincipal,
-                    ),
-                  ),
-                  const SizedBox(height: 7),
-                  SeletorPerfil(
-                    selecionado: _perfil,
-                    habilitado: !_salvando,
-                    aoEscolher: (perfil) => setState(() => _perfil = perfil),
-                  ),
-                  if (_perfil == PerfilUsuario.funcionario) ...[
-                    const SizedBox(height: 8),
-                    Text(
-                      'Funcionários podem cadastrar visitantes depois que o '
-                      'próprio cadastro estiver ativo.',
-                      style: TextStyle(
-                        fontSize: 11,
-                        color: _textoSecundario,
-                      ),
-                    ),
-                  ],
-                  const SizedBox(height: 18),
                   CheckboxListTile(
-                    tileColor: CoresCampus.menta,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(16),
-                    ),
                     value: _consentimentoAutorizado,
                     onChanged: _salvando
                         ? null
@@ -388,65 +413,123 @@ class _TelaCadastroState extends State<TelaCadastro> {
                           },
                     activeColor: _azulPrincipal,
                     controlAffinity: ListTileControlAffinity.leading,
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 10,
-                    ),
+                    contentPadding: EdgeInsets.zero,
                     title: Text(
                       'Autorizo o uso do meu nome e imagem facial '
                       'para autenticação de acesso.',
-                      style: TextStyle(
+                      style: GoogleFonts.inter(
                         fontSize: 12,
                         color: _textoSecundario,
                       ),
                     ),
                   ),
                   const SizedBox(height: 18),
-                  if (foto != null) ...[
-                    const Text(
-                      'Confira sua foto',
-                      style: TextStyle(
-                        fontSize: 20,
-                        fontWeight: FontWeight.bold,
-                      ),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(18),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(18),
+                      border: Border.all(color: const Color(0xFFE7EDF3)),
+                      boxShadow: const [
+                        BoxShadow(
+                          color: Color(0x0D000000),
+                          blurRadius: 9,
+                          offset: Offset(0, 6),
+                        ),
+                      ],
                     ),
-                    const SizedBox(height: 8),
-                    const Text(
-                      'Seu rosto precisa estar nítido e bem iluminado.',
+                    child: Column(
+                      children: [
+                        Text(
+                          'Registro facial',
+                          style: GoogleFonts.inter(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w600,
+                            color: _textoPrincipal,
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        Text(
+                          foto == null
+                              ? 'Abra a câmera para tirar sua foto.'
+                              : 'Confira sua foto ou capture novamente.',
+                          textAlign: TextAlign.center,
+                          style: GoogleFonts.inter(
+                            fontSize: 12,
+                            color: _textoSecundario,
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        SizedBox(
+                          width: double.infinity,
+                          height: 220,
+                          child: foto == null
+                              ? Image.asset(
+                                  'assets/imagens/guia_rosto.png',
+                                  fit: BoxFit.contain,
+                                )
+                              : ClipRRect(
+                                  borderRadius: BorderRadius.circular(12),
+                                  child: Image.memory(
+                                    foto,
+                                    fit: BoxFit.contain,
+                                  ),
+                                ),
+                        ),
+                        const SizedBox(height: 16),
+                        SizedBox(
+                          width: double.infinity,
+                          height: 52,
+                          child: OutlinedButton.icon(
+                            onPressed: _salvando || _abrindoCamera
+                                ? null
+                                : _capturarRosto,
+                            icon: const Icon(Icons.camera_alt_outlined),
+                            label: Text(
+                              foto == null
+                                  ? 'Capturar rosto'
+                                  : 'Tirar outra foto',
+                            ),
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: _azulPrincipal,
+                              side: const BorderSide(
+                                color: _azulPrincipal,
+                                width: 1.5,
+                              ),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
-                    const SizedBox(height: 12),
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(24),
-                      child: Image.memory(
-                        foto,
-                        height: 240,
-                        width: double.infinity,
-                        fit: BoxFit.contain,
-                      ),
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    'A foto será enviada ao finalizar o cadastro.',
+                    textAlign: TextAlign.center,
+                    style: GoogleFonts.inter(
+                      fontSize: 11,
+                      color: _textoSecundario,
                     ),
-                    TextButton.icon(
-                      onPressed: _salvando || _abrindoCamera
-                          ? null
-                          : _capturarRosto,
-                      icon: const Icon(Icons.camera_alt_outlined),
-                      label: const Text('Tirar outra foto'),
-                    ),
-                    const SizedBox(height: 12),
-                  ],
+                  ),
+                  const SizedBox(height: 18),
                   SizedBox(
                     width: double.infinity,
                     height: 52,
                     child: ElevatedButton(
                       onPressed: _salvando || _abrindoCamera
                           ? null
-                          : foto == null
-                          ? _capturarRosto
                           : _finalizarCadastro,
                       style: ElevatedButton.styleFrom(
                         backgroundColor: _azulPrincipal,
                         foregroundColor: Colors.white,
                         elevation: 0,
-                        shape: const StadiumBorder(),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
                       ),
                       child: _salvando
                           ? const SizedBox(
@@ -458,10 +541,8 @@ class _TelaCadastroState extends State<TelaCadastro> {
                               ),
                             )
                           : Text(
-                              foto == null
-                                  ? 'Continuar para foto'
-                                  : 'Finalizar cadastro',
-                              style: TextStyle(
+                              'Finalizar cadastro',
+                              style: GoogleFonts.inter(
                                 fontSize: 15,
                                 fontWeight: FontWeight.w600,
                               ),

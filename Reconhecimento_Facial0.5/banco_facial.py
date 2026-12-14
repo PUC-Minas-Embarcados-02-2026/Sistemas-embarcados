@@ -110,7 +110,8 @@ def candidato(documento_id, dados, modelo_id, colecao='usuarios'):
             'vetor': vetor, 'versao': versao_foto(dados), 'hash': assinatura_foto(dados)}
 
 
-def registrar_decisao(db, usuario, nota, modelo_id, dispositivo_id):
+def registrar_decisao(db, usuario, nota, modelo_id, dispositivo_id,
+                      acionamento_fisico=False):
     """Revalida cadastro antes de liberar, registra sem armazenar foto da webcam."""
     @firestore.transactional
     def gravar(transacao):
@@ -129,7 +130,50 @@ def registrar_decisao(db, usuario, nota, modelo_id, dispositivo_id):
             'metodo': 'facial', 'autorizado': autorizado,
             'similaridade': float(nota), 'modelo': modelo_id,
             'dispositivoId': dispositivo_id, 'dataHora': firestore.SERVER_TIMESTAMP,
-            'modo': 'demonstracao', 'acionamentoFisico': False,
+            'modo': 'producao' if acionamento_fisico else 'demonstracao',
+            'acionamentoFisico': bool(acionamento_fisico),
         })
         return autorizado
     return gravar(db.transaction())
+
+
+def buscar_por_rfid(db, uid, agora=None):
+    """Busca usuário (usuarios.rfid) ou visitante vigente (visitantes.cartaoUid) pelo UID."""
+    uid_limpo = str(uid).replace(' ', '').upper()
+    if not uid_limpo:
+        return None
+    for doc in db.collection('usuarios').where('rfid', '==', uid_limpo).limit(1).stream():
+        dados = doc.to_dict() or {}
+        return {
+            'id': doc.id,
+            'colecao': 'usuarios',
+            'nome': dados.get('nome', 'Usuário'),
+            'perfil': dados.get('perfil'),
+        }
+    for doc in db.collection('visitantes').where('cartaoUid', '==', uid_limpo).stream():
+        dados = doc.to_dict() or {}
+        if dados.get('metodo') == 'cartao' and visitante_vigente(dados, agora=agora):
+            return {
+                'id': doc.id,
+                'colecao': 'visitantes',
+                'nome': dados.get('nome', 'Visitante'),
+                'perfil': 'visitante',
+            }
+    return None
+
+
+def registrar_decisao_rfid(db, uid, dispositivo_id, acionamento_fisico=False, agora=None):
+    """Valida o UID no Firestore e registra a tentativa de acesso por RFID em 'acessos'."""
+    uid_limpo = str(uid).replace(' ', '').upper()
+    pessoa = buscar_por_rfid(db, uid_limpo, agora=agora)
+    autorizado = pessoa is not None
+    db.collection('acessos').document().set({
+        'usuarioId': pessoa['id'] if autorizado else None,
+        'nome': pessoa['nome'] if autorizado else None,
+        'perfil': pessoa['perfil'] if autorizado else None,
+        'metodo': 'rfid', 'cartaoUid': uid_limpo, 'autorizado': autorizado,
+        'dispositivoId': dispositivo_id, 'dataHora': firestore.SERVER_TIMESTAMP,
+        'modo': 'producao' if acionamento_fisico else 'demonstracao',
+        'acionamentoFisico': bool(acionamento_fisico),
+    })
+    return autorizado, pessoa

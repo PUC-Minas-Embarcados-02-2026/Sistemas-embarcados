@@ -1,62 +1,44 @@
 # =============================================================================
-# DEPENDENCIAS  (instalar com: pip install -r requirements.txt)
+# DEPENDENCIAS (Python 3.11 ou 3.12, 64 bits)
+# Instalar com: pip install -r requirements.txt
 # =============================================================================
-# Para a integracao completa com Firebase + ONNX com versoes pinadas (Python 3.11/3.12),
-# prefira: pip install -r requirements-integracao.txt
-mediapipe>=0.10
-opencv-python
-numpy
-pyserial
-onnxruntime
-firebase-admin
-google-cloud-firestore
-
-# Runtime opcional apenas para os scripts offline (registro.py / destravamento.py com TFLite):
-#   - No Raspberry Pi / Linux:  pip install tflite-runtime
-#   - No PC (fallback):         pip install tensorflow
-# tflite-runtime
-# tensorflow
+numpy==1.26.4
+opencv-contrib-python==4.11.0.86
+mediapipe==0.10.21
+onnxruntime==1.20.1
+firebase-admin==6.6.0
+google-cloud-firestore==2.19.0
+protobuf==4.25.9
+grpcio-status==1.62.3
 
 # =============================================================================
-# COMANDOS PARA EXECUCAO INTEGRADA (Firebase + ONNX + Qualidade v0.5 + Arduino)
+# HARDWARE NA RASPBERRY PI 5 (instalar somente na Pi 5, Linux ARM)
 # =============================================================================
-#
-# 1) Preparar o ambiente (uma vez, Python 3.11 ou 3.12 64 bits)
+# Habilitar I2C e SPI: sudo raspi-config -> Interface Options -> I2C e SPI
+#   sudo apt install -y python3-lgpio python3-smbus i2c-tools
+#   pip install gpiozero rpi-lgpio RPLCD smbus2 mfrc522 spidev
+
+# =============================================================================
+# COMANDOS DE INSTALACAO E EXECUCAO
+# =============================================================================
+# 1) Preparar ambiente (uma vez):
 #      python -m venv .venv
 #      source .venv/bin/activate            # Windows: .venv\Scripts\activate
-#      pip install -r requirements-integracao.txt
+#      pip install -r requirements.txt
+#      python baixar_modelo.py              # baixa modelos/w600k_mbf.onnx
 #
-# 2) Baixar o modelo ONNX (InsightFace buffalo_sc / w600k_mbf.onnx)
-#      python baixar_modelo.py
-#    Obs: face_landmarker.task (MediaPipe) ja esta incluso nesta pasta.
+# 2) Configurar credencial Firebase Admin em ../database/firebase_credentials.json
+#    (ou definir a variavel de ambiente GOOGLE_APPLICATION_CREDENTIALS).
 #
-# 3) Configurar credencial Firebase e parametros em config.py
-#      - Coloque a chave Admin em ../database/firebase_credentials.json
-#        (ou defina GOOGLE_APPLICATION_CREDENTIALS)
-#      - Ajuste CAMERA_INDEX e PORTA_ARDUINO (ex: "COM3" ou "/dev/ttyACM0"; None desativa)
+# 3) Ativar servicos automaticos no boot da Raspberry Pi 5 (sem login):
+#      chmod +x instalar_servico_pi5.sh
+#      sudo ./instalar_servico_pi5.sh
 #
-# 4) Rodar o processador de cadastros do app (Terminal 1)
-#      python integracao_firebase.py
-#      - Valida fotos enviadas pelo app com os filtros da v0.5 (distancia entre olhos,
-#        pose yaw/pitch, nitidez e oculos/mascara) e grava o embedding ONNX no Firestore.
+# 4) Monitorar os servicos na Raspberry Pi 5:
+#      sudo systemctl status catraca integracao-facial
+#      journalctl -u catraca -f
+#      journalctl -u integracao-facial -f
 #
-# 5) Rodar a catraca integrada (Terminal 2)
-#      python catraca_firebase.py --camera 0
-#      - Com Arduino conectado: python catraca_firebase.py --camera 0 --porta-arduino COM3
-#      - Aplica filtros da v0.5 (distancia, pose, nitidez), compara com usuarios/visitantes
-#        no Firestore, envia o nome ao LCD e le o RFID continuamente via Serial.
-#
-# 6) Rodar testes automatizados
+# 5) Rodar testes automatizados:
 #      pip install pytest
 #      python -m pytest tests -q
-#
-# =============================================================================
-# MODO OFFLINE (JSON local + MobileFaceNet TFLite - opcional)
-# =============================================================================
-# Exige mobilefacenet.tflite na pasta e tflite-runtime ou tensorflow instalado:
-#      python registro.py "joao"            # captura media de 5 frames validos (tecla 'c')
-#      python destravamento.py              # catraca offline com JSON + Arduino
-#      python database.py listar            # listar / remover "joao" / limpar
-#
-# Verificar sintaxe rapidamente:
-#      python -m py_compile config.py face_utils.py facial_real.py banco_facial.py integracao_firebase.py catraca_firebase.py baixar_modelo.py registro.py destravamento.py

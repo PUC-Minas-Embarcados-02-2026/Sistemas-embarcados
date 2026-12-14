@@ -19,8 +19,16 @@ from facial_real import (
     FotoInvalida,
 )
 from face_utils import ResultadoRosto
-from banco_facial import analisar_documento, candidato, processar_documento, registrar_decisao
-from catraca_firebase import enviar_display_arduino, ler_rfid_arduino
+from banco_facial import (
+    analisar_documento,
+    buscar_por_rfid,
+    candidato,
+    processar_documento,
+    registrar_decisao,
+    registrar_decisao_rfid,
+)
+from hardware_pi import HardwareCatraca, _uid_bytes_para_hex, _limpar_ascii
+from catraca_firebase import deve_rodar_sem_janela
 
 
 def vetor(indice=0):
@@ -273,29 +281,76 @@ def test_validar_rosto_checa_acessorios_apenas_quando_habilitado():
     validar_rosto(com_mascara, modo='destravamento', verificar_acessorios=False)
 
 
-# ---------- Comunicação Serial com Arduino (LCD + RFID) ----------
+# ---------- Hardware direto na Raspberry Pi 5 e RFID no Firestore ----------
 
-def test_arduino_display_e_rfid_serial():
-    enviados = []
+def test_hardware_catraca_modo_simulado_e_formatacao():
+    assert _uid_bytes_para_hex([0xB7, 0x9F, 0x14, 0x15, 0x29]) == 'B79F1415'
+    assert _limpar_ascii('João da Silva Pereira', 16) == 'Joao da Silva Pe'
 
-    class SerialFake:
-        def __init__(self, resposta=b''):
-            self._resp = resposta
-            self.in_waiting = len(resposta)
+    hw = HardwareCatraca(simular=True)
+    assert hw.acionamento_fisico is False
+    assert hw.ler_rfid() is None
+    assert 'Servo:SIM' in hw.status_resumo()
+    hw.liberar_acesso('João', via='facial')
+    hw.negar_acesso('Cartao invalido')
+    hw.fechar()
 
-        def write(self, dados):
-            enviados.append(dados)
 
-        def flush(self):
-            pass
+def test_rfid_busca_usuario_visitante_e_registra_decisao():
+    agora = datetime.now(timezone.utc)
+    usuarios_docs = [
+        SimpleNamespace(id='u-1', to_dict=lambda: {'nome': 'Maria', 'perfil': 'aluno', 'rfid': 'B79F1415'}),
+    ]
+    visitantes_docs = [
+        SimpleNamespace(id='v-ok', to_dict=lambda: {
+            'nome': 'Carlos', 'metodo': 'cartao', 'ativo': True,
+            'cartaoUid': 'AABBCCDD', 'validoAte': agora + timedelta(hours=1),
+        }),
+        SimpleNamespace(id='v-exp', to_dict=lambda: {
+            'nome': 'Expirado', 'metodo': 'cartao', 'ativo': True,
+            'cartaoUid': '11223344', 'validoAte': agora - timedelta(minutes=5),
+        }),
+    ]
+    acessos = []
 
-        def readline(self):
-            self.in_waiting = 0
-            return self._resp
+    class QueryFake:
+        def __init__(self, docs, campo, valor):
+            self._docs = [d for d in docs if (d.to_dict() or {}).get(campo) == valor]
+        def limit(self, n):
+            self._docs = self._docs[:n]
+            return self
+        def stream(self):
+            return iter(self._docs)
 
-    enviar_display_arduino(SerialFake(), 'João Silva')
-    assert enviados == [b'Joao Silva\n']
+    class ColecaoFake:
+        def __init__(self, nome):
+            self._nome = nome
+        def where(self, campo, op, valor):
+            docs = usuarios_docs if self._nome == 'usuarios' else visitantes_docs
+            return QueryFake(docs, campo, valor)
+        def document(self):
+            return SimpleNamespace(set=lambda dados: acessos.append(dados))
 
-    assert ler_rfid_arduino(SerialFake(b'Abre porta\r\n')) == 'Tag Valida'
-    assert ler_rfid_arduino(SerialFake(b'Invalido :(\r\n')) is None
-    assert ler_rfid_arduino(None) is None
+    db = SimpleNamespace(collection=lambda nome: ColecaoFake(nome))
+
+    ok_u, p_u = registrar_decisao_rfid(db, 'b7 9f 14 15', 'raspberry_pi_5', acionamento_fisico=True, agora=agora)
+    assert ok_u is True and p_u['id'] == 'u-1'
+    assert acessos[-1]['metodo'] == 'rfid' and acessos[-1]['acionamentoFisico'] is True
+
+    ok_v, p_v = registrar_decisao_rfid(db, 'AABBCCDD', 'raspberry_pi_5', acionamento_fisico=True, agora=agora)
+    assert ok_v is True and p_v['perfil'] == 'visitante'
+
+    ok_exp, p_exp = registrar_decisao_rfid(db, '11223344', 'raspberry_pi_5', agora=agora)
+    assert ok_exp is False and p_exp is None
+    assert buscar_por_rfid(db, 'FFFFFFFF', agora=agora) is None
+
+
+def test_modo_headless_automatico_sem_display(monkeypatch):
+    assert deve_rodar_sem_janela(True, False) is True
+    assert deve_rodar_sem_janela(False, True) is False
+    monkeypatch.setattr('catraca_firebase.os.name', 'posix')
+    monkeypatch.delenv('DISPLAY', raising=False)
+    monkeypatch.delenv('WAYLAND_DISPLAY', raising=False)
+    assert deve_rodar_sem_janela(False, False) is True
+    monkeypatch.setenv('DISPLAY', ':0')
+    assert deve_rodar_sem_janela(False, False) is False

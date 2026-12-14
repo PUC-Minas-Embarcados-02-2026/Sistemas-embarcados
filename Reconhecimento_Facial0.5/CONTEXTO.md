@@ -42,22 +42,19 @@ Este é um **protótipo validador de pipeline**, não a entrega final. Arquivos:
 
 | Arquivo | Papel |
 |---|---|
-| `config.py` | Limiares e caminhos centralizados (já calibrados com a webcam do desenvolvedor; recalibrar no hardware final) |
+| `config.py` | Limiares, caminhos e pinagem direta da Raspberry Pi 5 (Servo, LCD I2C e RFID SPI) |
+| `hardware_pi.py` | Controle direto na Raspberry Pi 5: Servo (`gpiozero`/`lgpio`), LCD 16x2 I2C (`RPLCD`/`smbus2`) e RFID MFRC522 (`mfrc522`/`spidev`), com fallback simulado no PC |
 | `face_utils.py` | Wrapper do MediaPipe: detecção multi-rosto (`detectar_rostos`), distância (entre olhos), pose (yaw/pitch), nitidez e heurísticas de acessórios (óculos por bordas Sobel, máscara por variância de z) |
 | `facial_real.py` | Motor real ONNX (`w600k_mbf.onnx` / InsightFace `buffalo_sc`, 512d) integrado com os filtros de qualidade e acessórios da v0.5 |
-| `banco_facial.py` | Contrato Firestore (`usuarios`, `visitantes`, `acessos`) com revalidação transacional |
+| `banco_facial.py` | Contrato Firestore (`usuarios`, `visitantes` facial/RFID, `acessos`) com revalidação transacional |
 | `integracao_firebase.py` | Listener do Firestore que valida fotos do app (com filtros da v0.5) e grava o embedding ONNX |
-| `catraca_firebase.py` | Catraca integrada: webcam + filtros v0.5 + ONNX + Firebase + Arduino Serial (LCD + RFID simultâneo) |
+| `catraca_firebase.py` | Catraca integrada na Pi 5 (24/7 headless): webcam + filtros v0.5 + ONNX + Firebase + Servo + LCD + RFID simultâneo, com reconexão automática |
+| `instalar_servico_pi5.sh` | Instala os serviços `systemd` (`catraca.service` e `integracao-facial.service`) no boot da Pi 5 sem login |
 | `baixar_modelo.py` | Baixa e valida (SHA-256) o modelo `modelos/w600k_mbf.onnx` |
-| `embedding.py` | `ExtratorTFLite` (MobileFaceNet `mobilefacenet.tflite`, usado nos scripts offline `registro.py` e `destravamento.py`) |
-| `database.py` | Banco local em JSON com matching por similaridade de cosseno (modo offline). CLI: `listar`, `remover`, `limpar` |
-| `registro.py` | Cadastro offline via webcam: valida qualidade e salva a **média de 5 capturas** |
-| `destravamento.py` | Catraca offline: valida distância/pose/nitidez → embedding → matching → aciona servo (placeholder) → RFID/Arduino simultâneo |
-| `requirements-integracao.txt` | Dependências da integração Firebase/ONNX + `pyserial` |
-| `requirements.txt` | Dependências do modo offline e passo a passo dos comandos de execução |
-| `tests/test_integracao.py` | Testes automatizados (Firebase, visitantes, alinhamento, filtros v0.5 e serial Arduino) |
+| `requirements.txt` | Dependências Python pinadas e passo a passo dos comandos de execução/instalação na Pi 5 |
+| `tests/test_integracao.py` | Testes automatizados (Firebase, visitantes, RFID no Firestore, alinhamento, filtros v0.5, headless e hardware simulado) |
 
-Os fluxos integrados com o app usam **InsightFace ONNX (`w600k_mbf.onnx`)** via `facial_real.py`; os scripts offline usam `ExtratorTFLite` via `embedding.py`.
+Todos os fluxos usam **InsightFace ONNX (`w600k_mbf.onnx`, 512d)** via `facial_real.py` e Firestore via `banco_facial.py`.
 
 ## Critérios de qualidade do rosto (consistência do embedding)
 
@@ -93,29 +90,26 @@ gerar/comparar embeddings:
 - A tela do registro exibe `Bordas olhos`, `Boca`, `Dist.olhos`, `yaw`, `pitch`
   e `nitidez` para facilitar a calibração.
 
-Interações de hardware (`abrir_catraca`, `ler_rfid` em `destravamento.py`)
-são placeholders documentados com comentários indicando exatamente qual
-biblioteca real usar (`gpiozero`/`RPi.GPIO` e `mfrc522`), pois o
-desenvolvimento foi feito sem Raspberry Pi físico disponível. A comunicação com o
-Arduino (display/RFID) é via serial (`PORTA_ARDUINO`, `None` desativa).
+O controle de hardware (servo motor via `gpiozero`/`lgpio`, display LCD 16x2
+I2C via `RPLCD`/`smbus2` e leitor RFID MFRC522 via `mfrc522`/`spidev`) está
+centralizado em `hardware_pi.py` diretamente na **Raspberry Pi 5** (sem Arduino),
+com fallback automático para modo simulação quando executado em PC/Windows.
 
 ## Como executar
 
-Ver `requirements.txt` e `requirements-integracao.txt` (comandos de instalação,
-download do modelo ONNX, integração Firebase, catraca integrada com Arduino e
-modo offline).
-Resumo (modo integrado): `python baixar_modelo.py`, `python integracao_firebase.py`
-e `python catraca_firebase.py`.
+Ver `requirements.txt` (comandos de instalação, drivers da Raspberry Pi 5,
+download do modelo ONNX, integração Firebase e catraca).
+- **Na Raspberry Pi 5 (inicialização automática sem login):** `sudo ./instalar_servico_pi5.sh`
+  ativa `catraca.service` (`catraca_firebase.py --sem-janela`) e `integracao-facial.service`
+  (`integracao_firebase.py`) juntos no boot via `systemd`.
 
 ## Próximos passos pendentes (nesta ordem de prioridade)
 
 1. Calibrar `--limiar`/`--margem`, faixas de distância, pose, nitidez e limiares de
    acessórios na distância de instalação real da catraca (e com a câmera final).
-2. Substituir o acionamento simulado do servo pelas chamadas reais de GPIO no
-   Raspberry Pi (`gpiozero`/`RPi.GPIO`) ou comando serial ao Arduino.
-3. Validar em hardware físico o conjunto completo (Raspberry Pi + webcam + Arduino
-   com LCD/RFID + app mobile no Firebase).
-4. (Opcional, se sobrar tempo) treinar um classificador leve (MobileNetV2)
+2. Validar em bancada na Raspberry Pi 5 os ângulos do servo, endereço I2C do LCD
+   (`0x27`) e leitura SPI0 do MFRC522 junto com o app mobile no Firebase.
+3. (Opcional, se sobrar tempo) treinar um classificador leve (MobileNetV2)
    para detecção de acessórios em vez das heurísticas atuais.
 
 ## Convenções e decisões já tomadas (não reabrir sem motivo forte)

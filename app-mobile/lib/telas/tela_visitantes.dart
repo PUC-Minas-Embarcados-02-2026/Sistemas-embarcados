@@ -1,8 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
-
-import '../componentes/carteira_visual.dart';
-
+import 'package:google_fonts/google_fonts.dart';
 
 import '../modelos/visitante.dart';
 import '../servicos/autenticacao_service.dart';
@@ -24,8 +22,9 @@ class TelaVisitantes extends StatefulWidget {
 }
 
 class _TelaVisitantesState extends State<TelaVisitantes> {
-  static const Color _azul = CoresCampus.noite;
-  static const Color _textoSecundario = CoresCampus.secundario;
+  static const Color _azul = Color(0xFF0B4F8A);
+  static const Color _textoPrincipal = Color(0xFF1F2937);
+  static const Color _textoSecundario = Color(0xFF6B7280);
 
   late final Stream<QuerySnapshot<Map<String, dynamic>>> _alteracoes;
   String? _revogando;
@@ -42,8 +41,9 @@ class _TelaVisitantesState extends State<TelaVisitantes> {
   }
 
   void _aviso(String mensagem) {
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(mensagem)));
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(mensagem)));
   }
 
   Future<void> _cadastrar() async {
@@ -97,11 +97,11 @@ class _TelaVisitantesState extends State<TelaVisitantes> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: CoresCampus.fundo,
+      backgroundColor: const Color(0xFFF7FAFC),
       appBar: AppBar(
-        title: const MarcaCampus(),
-        backgroundColor: CoresCampus.fundo,
-        foregroundColor: CoresCampus.noite,
+        title: const Text('Visitantes'),
+        backgroundColor: _azul,
+        foregroundColor: Colors.white,
       ),
       body: SafeArea(
         child: Center(
@@ -109,36 +109,20 @@ class _TelaVisitantesState extends State<TelaVisitantes> {
             constraints: const BoxConstraints(maxWidth: 420),
             child: Column(
               children: [
-                const Padding(
-                  padding: EdgeInsets.fromLTRB(24, 28, 24, 0),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: Text("Visitantes", style: tituloCampus),
-                      ),
-                      SizedBox(height: 10),
-                      Text(
-                        "Consulte e cadastre visitantes vinculados ao seu perfil.",
-                      ),
-                    ],
-                  ),
-                ),
                 Expanded(
                   child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
                     stream: _alteracoes,
                     builder: (context, snapshot) {
                       if (snapshot.hasError) {
                         return const Center(
-                          child: Text(
-                            'Não foi possível carregar os visitantes.',
-                          ),
+                          child: Text('Não foi possível carregar os visitantes.'),
                         );
                       }
                       final consulta = snapshot.data;
                       if (consulta == null) {
-                        return const Center(child: CircularProgressIndicator());
+                        return const Center(
+                          child: CircularProgressIndicator(),
+                        );
                       }
                       final agora = DateTime.now();
                       DateTime criado(
@@ -160,7 +144,7 @@ class _TelaVisitantesState extends State<TelaVisitantes> {
                               'Cadastre um visitante para liberar o acesso '
                               'por cartão ou por reconhecimento facial.',
                               textAlign: TextAlign.center,
-                              style: TextStyle(
+                              style: GoogleFonts.inter(
                                 fontSize: 13,
                                 color: _textoSecundario,
                               ),
@@ -194,8 +178,8 @@ class _TelaVisitantesState extends State<TelaVisitantes> {
                       onPressed: _cadastrar,
                       icon: const Icon(Icons.person_add_alt_1_outlined),
                       label: Text(
-                        'Novo visitante',
-                        style: TextStyle(
+                        'Cadastrar visitante',
+                        style: GoogleFonts.inter(
                           fontSize: 15,
                           fontWeight: FontWeight.w600,
                         ),
@@ -204,19 +188,22 @@ class _TelaVisitantesState extends State<TelaVisitantes> {
                         backgroundColor: _azul,
                         foregroundColor: Colors.white,
                         elevation: 0,
-                        shape: const StadiumBorder(),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
                       ),
                     ),
                   ),
                 ),
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
-                  child: FilledButton.tonal(
-                    style: FilledButton.styleFrom(
-                      minimumSize: const Size(double.infinity, 54),
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: Text(
+                    'Seu nome fica registrado em cada visitante que você cadastra.',
+                    textAlign: TextAlign.center,
+                    style: GoogleFonts.inter(
+                      fontSize: 11,
+                      color: _textoPrincipal.withValues(alpha: 0.5),
                     ),
-                    onPressed: () => Navigator.of(context).pop(),
-                    child: const Text('Voltar à carteira'),
                   ),
                 ),
               ],
@@ -241,8 +228,8 @@ class _ItemVisitante extends StatelessWidget {
   final bool ocupado;
   final VoidCallback aoRevogar;
 
-  static const Color _textoPrincipal = CoresCampus.noite;
-  static const Color _textoSecundario = CoresCampus.secundario;
+  static const Color _textoPrincipal = Color(0xFF1F2937);
+  static const Color _textoSecundario = Color(0xFF6B7280);
 
   @override
   Widget build(BuildContext context) {
@@ -270,7 +257,7 @@ class _ItemVisitante extends StatelessWidget {
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: CoresCampus.borda),
+        border: Border.all(color: const Color(0xFFE7EDF3)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -279,7 +266,7 @@ class _ItemVisitante extends StatelessWidget {
             children: [
               CircleAvatar(
                 radius: 22,
-                backgroundColor: CoresCampus.borda,
+                backgroundColor: const Color(0xFFE7EDF3),
                 backgroundImage: bytes == null ? null : MemoryImage(bytes),
                 child: bytes == null
                     ? Icon(
@@ -297,7 +284,7 @@ class _ItemVisitante extends StatelessWidget {
                       nome,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
+                      style: GoogleFonts.inter(
                         fontSize: 15,
                         fontWeight: FontWeight.w600,
                         color: _textoPrincipal,
@@ -306,7 +293,7 @@ class _ItemVisitante extends StatelessWidget {
                     const SizedBox(height: 2),
                     Text(
                       detalhe,
-                      style: TextStyle(
+                      style: GoogleFonts.inter(
                         fontSize: 12,
                         color: _textoSecundario,
                       ),
@@ -335,7 +322,7 @@ class _ItemVisitante extends StatelessWidget {
               Flexible(
                 child: Text(
                   situacao.texto,
-                  style: TextStyle(
+                  style: GoogleFonts.inter(
                     fontSize: 12,
                     fontWeight: FontWeight.w600,
                     color: situacao.cor,
@@ -349,7 +336,7 @@ class _ItemVisitante extends StatelessWidget {
             Text(
               '${dados['facialMensagem'] ?? 'A foto não pôde ser usada.'} '
               'Revogue este cadastro e cadastre o visitante de novo.',
-              style: TextStyle(fontSize: 11, color: _textoSecundario),
+              style: GoogleFonts.inter(fontSize: 11, color: _textoSecundario),
             ),
           ],
         ],

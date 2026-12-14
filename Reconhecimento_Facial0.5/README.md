@@ -1,39 +1,53 @@
-# Módulo de Reconhecimento Facial (v0.5 + Integração Firebase/ONNX)
+# Módulo de Reconhecimento Facial (v0.5 + Firebase/ONNX + Raspberry Pi 5)
 
-**Integração real com app/Firebase + qualidade v0.5 + Arduino (LCD/RFID):**
+**Integração real com app/Firebase + qualidade v0.5 + hardware direto na Raspberry Pi 5 (sem Arduino):**
 - Execute `baixar_modelo.py` (uma vez) para baixar o reconhecedor InsightFace ONNX (`w600k_mbf.onnx`).
 - Execute `integracao_firebase.py` para validar fotos do app com os filtros da v0.5 (distância entre olhos, pose, nitidez e acessórios) e gerar embeddings no Firestore.
-- Execute `catraca_firebase.py` para reconhecer pela webcam (com filtros de qualidade da v0.5) e integrar com o Arduino via Serial (Display LCD + leitura contínua de RFID).
+- Execute `catraca_firebase.py` para reconhecer pela webcam (com filtros de qualidade da v0.5) e controlar **diretamente na Raspberry Pi 5** o **servo motor** (GPIO/lgpio), o **display LCD 16x2 I2C** (PCF8574T) e o **leitor RFID MFRC522** (SPI0).
 - Veja também [ENTREGA_FACIAL.md](../ENTREGA_FACIAL.md) para o roteiro completo da integração com Firebase.
 
 Protótipo do trabalho da disciplina de Sistemas Embarcados (catraca/totem com
-Raspberry Pi). Este módulo cobre a parte de **reconhecimento facial** descrita
-nos documentos do projeto: registro (com checagem de qualidade e acessórios) e
-destravamento da catraca (com RFID simultâneo via Arduino).
+Raspberry Pi 5). Este módulo cobre a parte de **reconhecimento facial** e
+**controle direto dos periféricos**: registro (com checagem de qualidade e
+acessórios) e destravamento da catraca (facial + RFID simultâneo).
 
 ## Estrutura
 
-- `config.py` — limiares e caminhos (já calibrados com a webcam do desenvolvedor; recalibrar no hardware final)
+- `config.py` — limiares, caminhos e pinagem da Raspberry Pi 5 (Servo, LCD I2C e RFID SPI)
+- `hardware_pi.py` — controle direto na Raspberry Pi 5: Servo (`gpiozero`/`lgpio`), LCD 16x2 I2C (`RPLCD`/`smbus2`) e RFID MFRC522 (`mfrc522`/`spidev`), com modo simulado automático no PC
 - `face_utils.py` — detecção de rostos, distância (entre olhos), pose (`yaw`/`pitch`), nitidez (Laplaciano) e heurísticas de acessórios (óculos por bordas Sobel, máscara por variância de `z`) via MediaPipe Face Landmarker
 - `facial_real.py` — motor unificado (MediaPipe + filtros da v0.5 + alinhamento ArcFace + InsightFace ONNX `w600k_mbf.onnx` 512d) usado na integração Firebase
-- `banco_facial.py` — contrato Firestore para `usuarios`, `visitantes` e registro transacional em `acessos`
+- `banco_facial.py` — contrato Firestore para `usuarios`, `visitantes` (facial e cartão RFID) e registro transacional em `acessos`
 - `integracao_firebase.py` — escuta fotos do app no Firestore, aplica os filtros de qualidade/acessórios e grava o embedding ONNX
-- `catraca_firebase.py` — catraca integrada: webcam + filtros v0.5 + ONNX + Firebase + Arduino Serial (LCD + RFID simultâneo)
+- `catraca_firebase.py` — catraca integrada na Pi 5 (modo contínuo 24/7 headless): webcam + filtros v0.5 + ONNX + Firebase + Servo + LCD + RFID simultâneo, com reconexão automática de rede/câmera
+- `instalar_servico_pi5.sh` — instala os dois serviços `systemd` (`catraca.service` e `integracao-facial.service`) para iniciar automaticamente no boot da Raspberry Pi 5, sem necessidade de login
 - `baixar_modelo.py` — baixa e valida por SHA-256 o modelo `modelos/w600k_mbf.onnx`
-- `embedding.py` — `ExtratorTFLite` (`mobilefacenet.tflite`), usado nos scripts offline (`registro.py` / `destravamento.py`)
-- `database.py` — banco local em JSON com embeddings cadastrados + matching por similaridade de cosseno (modo offline)
-- `registro.py` / `destravamento.py` — fluxo offline via webcam + JSON local + Arduino
-- `requirements-integracao.txt` — dependências da integração Firebase/ONNX + `pyserial`
-- `requirements.txt` — dependências do modo offline (TFLite) e guia de comandos
-- `tests/test_integracao.py` — testes automatizados (Firebase, alinhamento, visitantes, filtros de qualidade v0.5 e serial do Arduino)
+- `requirements.txt` — dependências Python (versões pinadas) e instruções para os drivers da Pi 5
+- `tests/test_integracao.py` — testes automatizados (Firebase, alinhamento, visitantes, RFID no Firestore, filtros v0.5, modo headless e hardware simulado)
 
-## Como rodar (Integração Firebase + ONNX + Arduino)
+## Pinagem padrão na Raspberry Pi 5 (`config.py`)
+
+| Periférico | Interface | Pinos BCM (Físico) |
+|---|---|---|
+| **Servo motor** | PWM (`gpiozero`/`lgpio`) | `GPIO 18` (pino 12) + 5V externo + GND comum |
+| **Display LCD 16x2 (PCF8574T)** | I2C1 (`0x27`) | `SDA = GPIO 2` (pino 3), `SCL = GPIO 3` (pino 5) |
+| **Leitor RFID MFRC522** | SPI0 | `SDA/CE0 = GPIO 8` (pino 24), `SCK = GPIO 11` (pino 23), `MOSI = GPIO 10` (pino 19), `MISO = GPIO 9` (pino 21), `RST = GPIO 25` (pino 22), `3.3V` e `GND` |
+
+*(Habilite I2C e SPI na Pi 5 com `sudo raspi-config` → Interface Options.)*
+
+## Como rodar (Raspberry Pi 5 + Firebase + ONNX)
 
 ```bash
 python -m venv .venv
 source .venv/bin/activate        # Windows: .venv\Scripts\activate
-pip install -r requirements-integracao.txt
+pip install -r requirements.txt
 python baixar_modelo.py
+```
+
+Na **Raspberry Pi 5**, instale também os drivers de hardware:
+```bash
+sudo apt install -y python3-lgpio python3-smbus i2c-tools
+pip install gpiozero rpi-lgpio RPLCD smbus2 mfrc522 spidev
 ```
 
 O arquivo `face_landmarker.task` (MediaPipe) já está nesta pasta e o `baixar_modelo.py`
@@ -41,35 +55,47 @@ baixa `modelos/w600k_mbf.onnx` (InsightFace `buffalo_sc`) com validação SHA-25
 
 Antes de rodar:
 - Coloque a credencial Firebase Admin em `../database/firebase_credentials.json` (ou defina `GOOGLE_APPLICATION_CREDENTIALS`).
-- Ajuste em `config.py` (ou via CLI): `CAMERA_INDEX` e `PORTA_ARDUINO` (ex: `COM3`, `/dev/ttyACM0`; `None` desativa o Arduino).
+- Confira `CAMERA_INDEX` e a pinagem em `config.py`.
 
 Terminal 1 — processar fotos enviadas pelo app (com filtros de qualidade e acessórios da v0.5):
 ```bash
 python integracao_firebase.py
 ```
 
-Terminal 2 — rodar a catraca integrada (facial + LCD + RFID simultâneo):
+Terminal 2 — rodar a catraca integrada manualmente (para testes):
 ```bash
-python catraca_firebase.py --camera 0
-# Com Arduino conectado:
-python catraca_firebase.py --camera 0 --porta-arduino COM3
+python catraca_firebase.py --camera 0 --sem-janela
 ```
-Pressione `q` para encerrar.
+*(No Linux sem monitor/login o modo headless é ativado automaticamente; use `--com-janela` no PC se quiser ver a janela OpenCV.)*
+
+### Inicialização automática na Raspberry Pi 5 (sem login)
+
+Na Raspberry Pi 5, dois serviços `systemd` rodam continuamente desde o boot, sem precisar fazer login:
+- **`catraca.service`**: `catraca_firebase.py --sem-janela` (desbloqueio facial/RFID + LCD + Servo).
+- **`integracao-facial.service`**: `integracao_firebase.py` (valida fotos enviadas pelo app no Firestore e gera os embeddings ONNX).
+
+Para instalar e ativar ambos:
+
+```bash
+cd Reconhecimento_Facial0.5
+chmod +x instalar_servico_pi5.sh
+sudo ./instalar_servico_pi5.sh
+```
+
+Comandos úteis após instalar:
+```bash
+sudo systemctl status catraca integracao-facial   # verificar se ambos estão rodando
+journalctl -u catraca -f                          # logs da catraca em tempo real
+journalctl -u integracao-facial -f                # logs do processador de cadastros
+sudo systemctl restart catraca integracao-facial  # reiniciar ambos
+sudo systemctl stop catraca integracao-facial     # parar ambos
+sudo systemctl disable catraca integracao-facial  # remover da inicialização automática
+```
 
 Rodar testes automatizados:
 ```bash
 pip install pytest
 python -m pytest tests -q
-```
-
-### Modo offline (webcam + JSON local + TFLite — opcional)
-
-Para testar localmente sem Firebase usando `mobilefacenet.tflite` (requer `tflite-runtime` ou `tensorflow`):
-
-```bash
-python registro.py "joao"     # pressione 'c' para capturar 5 frames válidos e salvar a média
-python destravamento.py       # reconhecimento offline + Arduino
-python database.py listar     # gerenciar cadastros locais (listar / remover "joao" / limpar)
 ```
 
 ## Consistência do embedding (critérios de qualidade)
@@ -79,7 +105,7 @@ ou comparar embeddings:
 
 | Critério | Como é medido | Registro | Destravamento |
 |---|---|---|---|
-| Distância | distância entre os olhos / largura do frame | 0.10 – 0.36 | 0.09 – 0.22 |
+| Distância | distância entre os olhos / largura do frame | 0.10 – 0.20 | 0.09 – 0.22 |
 | Pose | yaw e pitch (0 = frontal) | yaw 0.08 / pitch 0.12 | yaw 0.14 / pitch 0.20 |
 | Nitidez | variância do Laplaciano (recorte 112x112) | ≥ 60 | ≥ 30 |
 | Acessórios | óculos e máscara | checado | não checado |
@@ -105,14 +131,12 @@ ajuste os limiares em `config.py`.
 1. **Calibrar `--limiar`, `--margem`**, as faixas de distância, pose, nitidez e os
    limiares de acessórios em `config.py` com testes reais na distância e câmera
    definitivas da catraca.
-2. **Trocar o acionamento simulado do servo** pelo controle real de GPIO no
-   Raspberry Pi (`gpiozero`/`RPi.GPIO`) ou comando serial dedicado ao Arduino.
-3. **Validar a integração completa em hardware físico** (Raspberry Pi + webcam +
-   Arduino com LCD/RFID + app mobile no Firebase).
-4. Opcional, se sobrar tempo: treinar um classificador leve (MobileNetV2) para
+2. **Validar em bancada na Raspberry Pi 5** os ângulos do servo (`SERVO_ANGULO_FECHADO`/`ABERTO`),
+   o endereço I2C do LCD (`i2cdetect -y 1`, padrão `0x27`) e a leitura do MFRC522 via SPI0.
+3. Opcional, se sobrar tempo: treinar um classificador leve (MobileNetV2) para
    detecção de óculos/máscara em vez das heurísticas atuais.
 
-Este módulo já unifica o **fluxo completo de software**: app mobile → Firestore →
-validação de qualidade/acessórios (v0.5) → embedding ONNX (`w600k_mbf.onnx`) →
-matching em tempo real (`usuarios` e `visitantes`) → registro transacional em
-`acessos` + display LCD e RFID simultâneo via Arduino.
+Este módulo já unifica o **fluxo completo de software e hardware na Raspberry Pi 5**:
+app mobile → Firestore → validação de qualidade/acessórios (v0.5) → embedding ONNX
+(`w600k_mbf.onnx`) → matching em tempo real (`usuarios` e `visitantes`, facial e RFID) →
+registro em `acessos` + acionamento direto de Servo, Display LCD I2C e RFID SPI.

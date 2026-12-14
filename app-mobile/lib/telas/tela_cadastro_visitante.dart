@@ -1,9 +1,9 @@
+import 'dart:typed_data';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
-
-import '../componentes/carteira_visual.dart';
-
 import 'package:flutter/services.dart';
+import 'package:google_fonts/google_fonts.dart';
 
 import '../modelos/visitante.dart';
 import '../servicos/autenticacao_service.dart';
@@ -26,17 +26,17 @@ class TelaCadastroVisitante extends StatefulWidget {
 }
 
 class _TelaCadastroVisitanteState extends State<TelaCadastroVisitante> {
-  static const Color _azul = CoresCampus.noite;
-  static const Color _textoPrincipal = CoresCampus.noite;
-  static const Color _textoSecundario = CoresCampus.secundario;
-  static const Color _borda = CoresCampus.borda;
+  static const Color _azul = Color(0xFF0B4F8A);
+  static const Color _textoPrincipal = Color(0xFF1F2937);
+  static const Color _textoSecundario = Color(0xFF6B7280);
+  static const Color _borda = Color(0xFFD6DEE8);
   static const int _limiteFoto = 700 * 1024;
 
   final _controladorNome = TextEditingController();
   final _controladorCartao = TextEditingController();
   final _nfcService = NfcService();
 
-  MetodoVisitante _metodo = MetodoVisitante.cartao;
+  MetodoVisitante? _metodo;
   ValidadeVisitante _validade = ValidadeVisitante.hoje;
   bool _consentimento = false;
   Uint8List? _foto;
@@ -56,8 +56,9 @@ class _TelaCadastroVisitanteState extends State<TelaCadastroVisitante> {
   }
 
   void _aviso(String mensagem) {
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(mensagem)));
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(mensagem)));
   }
 
   Future<void> _lerCartao() async {
@@ -112,6 +113,11 @@ class _TelaCadastroVisitanteState extends State<TelaCadastroVisitante> {
       _aviso('Digite o nome do visitante, com até 200 caracteres.');
       return;
     }
+    if (metodo == null) {
+      _aviso('Escolha como o visitante vai entrar: cartão ou rosto.');
+      return;
+    }
+
     final dados = <String, dynamic>{
       'nome': nome,
       'cadastradoPor': widget.usuario.uid,
@@ -124,6 +130,7 @@ class _TelaCadastroVisitanteState extends State<TelaCadastroVisitante> {
     };
 
     final visitantes = FirebaseFirestore.instance.collection('visitantes');
+
     switch (metodo) {
       case MetodoVisitante.cartao:
         final uid = normalizarUidCartao(_controladorCartao.text);
@@ -187,7 +194,7 @@ class _TelaCadastroVisitanteState extends State<TelaCadastroVisitante> {
     padding: const EdgeInsets.only(bottom: 7),
     child: Text(
       texto,
-      style: TextStyle(
+      style: GoogleFonts.inter(
         fontSize: 13,
         fontWeight: FontWeight.w500,
         color: _textoPrincipal,
@@ -225,7 +232,7 @@ class _TelaCadastroVisitanteState extends State<TelaCadastroVisitante> {
             FilteringTextInputFormatter.allow(RegExp(r'[0-9A-Fa-f :\-]')),
           ],
           cursorColor: _azul,
-          style: TextStyle(fontSize: 14, color: _textoPrincipal),
+          style: GoogleFonts.inter(fontSize: 14, color: _textoPrincipal),
           decoration: _decoracao('Ex.: B79F1415'),
         ),
         if (NfcService.isSupportedPlatform) ...[
@@ -241,13 +248,13 @@ class _TelaCadastroVisitanteState extends State<TelaCadastroVisitante> {
                       child: CircularProgressIndicator(strokeWidth: 2),
                     )
                   : const Icon(Icons.contactless_outlined),
-              label: Text(
-                _lendoCartao ? 'Lendo...' : 'Ler cartão pelo celular',
-              ),
+              label: Text(_lendoCartao ? 'Lendo...' : 'Ler cartão pelo celular'),
               style: OutlinedButton.styleFrom(
                 foregroundColor: _azul,
                 side: const BorderSide(color: _azul, width: 1.5),
-                shape: const StadiumBorder(),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
               ),
             ),
           ),
@@ -258,7 +265,7 @@ class _TelaCadastroVisitanteState extends State<TelaCadastroVisitante> {
             liveRegion: true,
             child: Text(
               'Aproxime o cartão da parte de trás do celular.',
-              style: TextStyle(fontSize: 12, color: _textoSecundario),
+              style: GoogleFonts.inter(fontSize: 12, color: _textoSecundario),
             ),
           )
         else if (_erroCartao case final erro?)
@@ -272,7 +279,7 @@ class _TelaCadastroVisitanteState extends State<TelaCadastroVisitante> {
         else
           Text(
             'O cartão libera na hora e vale só pelo período escolhido abaixo.',
-            style: TextStyle(fontSize: 11, color: _textoSecundario),
+            style: GoogleFonts.inter(fontSize: 11, color: _textoSecundario),
           ),
       ],
     );
@@ -284,10 +291,6 @@ class _TelaCadastroVisitanteState extends State<TelaCadastroVisitante> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         CheckboxListTile(
-          tileColor: CoresCampus.menta,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
-          ),
           value: _consentimento,
           onChanged: _salvando
               ? null
@@ -297,11 +300,11 @@ class _TelaCadastroVisitanteState extends State<TelaCadastroVisitante> {
                 }),
           activeColor: _azul,
           controlAffinity: ListTileControlAffinity.leading,
-          contentPadding: const EdgeInsets.all(12),
+          contentPadding: EdgeInsets.zero,
           title: Text(
             'O visitante autorizou o uso do nome e da imagem facial para '
             'controle de acesso.',
-            style: TextStyle(fontSize: 12, color: _textoSecundario),
+            style: GoogleFonts.inter(fontSize: 12, color: _textoSecundario),
           ),
         ),
         const SizedBox(height: 8),
@@ -311,19 +314,23 @@ class _TelaCadastroVisitanteState extends State<TelaCadastroVisitante> {
           decoration: BoxDecoration(
             color: Colors.white,
             borderRadius: BorderRadius.circular(18),
-            border: Border.all(color: CoresCampus.borda),
+            border: Border.all(color: const Color(0xFFE7EDF3)),
           ),
           child: Column(
             children: [
-              if (foto != null)
-                SizedBox(
-                  width: double.infinity,
-                  height: 200,
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(12),
-                    child: Image.memory(foto, fit: BoxFit.contain),
-                  ),
-                ),
+              SizedBox(
+                width: double.infinity,
+                height: 200,
+                child: foto == null
+                    ? Image.asset(
+                        'assets/imagens/guia_rosto.png',
+                        fit: BoxFit.contain,
+                      )
+                    : ClipRRect(
+                        borderRadius: BorderRadius.circular(12),
+                        child: Image.memory(foto, fit: BoxFit.contain),
+                      ),
+              ),
               const SizedBox(height: 14),
               SizedBox(
                 width: double.infinity,
@@ -337,7 +344,9 @@ class _TelaCadastroVisitanteState extends State<TelaCadastroVisitante> {
                   style: OutlinedButton.styleFrom(
                     foregroundColor: _azul,
                     side: const BorderSide(color: _azul, width: 1.5),
-                    shape: const StadiumBorder(),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
                   ),
                 ),
               ),
@@ -347,7 +356,7 @@ class _TelaCadastroVisitanteState extends State<TelaCadastroVisitante> {
         const SizedBox(height: 8),
         Text(
           'A foto passa por uma validação antes de liberar o acesso.',
-          style: TextStyle(fontSize: 11, color: _textoSecundario),
+          style: GoogleFonts.inter(fontSize: 11, color: _textoSecundario),
         ),
       ],
     );
@@ -357,11 +366,11 @@ class _TelaCadastroVisitanteState extends State<TelaCadastroVisitante> {
   Widget build(BuildContext context) {
     final metodo = _metodo;
     return Scaffold(
-      backgroundColor: CoresCampus.fundo,
+      backgroundColor: const Color(0xFFF7FAFC),
       appBar: AppBar(
-        title: const MarcaCampus(),
-        backgroundColor: CoresCampus.fundo,
-        foregroundColor: CoresCampus.noite,
+        title: const Text('Novo visitante'),
+        backgroundColor: _azul,
+        foregroundColor: Colors.white,
       ),
       body: SafeArea(
         child: SingleChildScrollView(
@@ -372,14 +381,6 @@ class _TelaCadastroVisitanteState extends State<TelaCadastroVisitante> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text('Novo visitante', style: tituloCampus),
-                  const SizedBox(height: 12),
-                  Text(
-                    metodo == MetodoVisitante.cartao
-                        ? 'Entrada por cartão de acesso'
-                        : 'Entrada por reconhecimento facial',
-                  ),
-                  const SizedBox(height: 24),
                   _rotulo('Nome completo do visitante'),
                   TextField(
                     controller: _controladorNome,
@@ -388,49 +389,61 @@ class _TelaCadastroVisitanteState extends State<TelaCadastroVisitante> {
                     textCapitalization: TextCapitalization.words,
                     textInputAction: TextInputAction.done,
                     cursorColor: _azul,
-                    style: TextStyle(fontSize: 14, color: _textoPrincipal),
+                    style: GoogleFonts.inter(
+                      fontSize: 14,
+                      color: _textoPrincipal,
+                    ),
                     decoration: _decoracao('Digite o nome completo'),
+                  ),
+                  const SizedBox(height: 18),
+                  _rotulo('Como o visitante vai entrar?'),
+                  Row(
+                    children: [
+                      for (final opcao in MetodoVisitante.values) ...[
+                        if (opcao != MetodoVisitante.values.first)
+                          const SizedBox(width: 8),
+                        Expanded(
+                          child: _OpcaoMetodo(
+                            metodo: opcao,
+                            ativo: opcao == metodo,
+                            habilitado: !_salvando,
+                            aoTocar: () => setState(() => _metodo = opcao),
+                          ),
+                        ),
+                      ],
+                    ],
                   ),
                   const SizedBox(height: 18),
                   if (metodo == MetodoVisitante.cartao) _blocoCartao(),
                   if (metodo == MetodoVisitante.facial) _blocoFacial(),
-                  const SizedBox(height: 18),
-                  _rotulo('Acesso válido por'),
-                  Wrap(
-                    spacing: 8,
-                    children: [
-                      for (final opcao in ValidadeVisitante.values)
-                        ChoiceChip(
-                          label: Text(opcao.rotulo),
-                          selected: opcao == _validade,
-                          onSelected: _salvando
-                              ? null
-                              : (_) => setState(() => _validade = opcao),
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    _validade == ValidadeVisitante.hoje
-                        ? 'O acesso termina hoje às 23:59.'
-                        : 'O acesso termina em '
-                              '${formatarDataHora(_validade.fim(DateTime.now()))}.',
-                    style: TextStyle(fontSize: 11, color: _textoSecundario),
-                  ),
-                  TextButton(
-                    onPressed: _ocupado
-                        ? null
-                        : () => setState(
-                            () => _metodo = metodo == MetodoVisitante.cartao
-                                ? MetodoVisitante.facial
-                                : MetodoVisitante.cartao,
+                  if (metodo != null) ...[
+                    const SizedBox(height: 18),
+                    _rotulo('Acesso válido por'),
+                    Wrap(
+                      spacing: 8,
+                      children: [
+                        for (final opcao in ValidadeVisitante.values)
+                          ChoiceChip(
+                            label: Text(opcao.rotulo),
+                            selected: opcao == _validade,
+                            onSelected: _salvando
+                                ? null
+                                : (_) => setState(() => _validade = opcao),
                           ),
-                    child: Text(
-                      metodo == MetodoVisitante.cartao
-                          ? 'Usar reconhecimento facial'
-                          : 'Usar cartão de acesso',
+                      ],
                     ),
-                  ),
+                    const SizedBox(height: 6),
+                    Text(
+                      _validade == ValidadeVisitante.hoje
+                          ? 'O acesso termina hoje às 23:59.'
+                          : 'O acesso termina em '
+                                '${formatarDataHora(_validade.fim(DateTime.now()))}.',
+                      style: GoogleFonts.inter(
+                        fontSize: 11,
+                        color: _textoSecundario,
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: 24),
                   SizedBox(
                     width: double.infinity,
@@ -441,7 +454,9 @@ class _TelaCadastroVisitanteState extends State<TelaCadastroVisitante> {
                         backgroundColor: _azul,
                         foregroundColor: Colors.white,
                         elevation: 0,
-                        shape: const StadiumBorder(),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
                       ),
                       child: _salvando
                           ? const SizedBox(
@@ -454,26 +469,72 @@ class _TelaCadastroVisitanteState extends State<TelaCadastroVisitante> {
                             )
                           : Text(
                               'Cadastrar visitante',
-                              style: TextStyle(
+                              style: GoogleFonts.inter(
                                 fontSize: 15,
                                 fontWeight: FontWeight.w600,
                               ),
                             ),
                     ),
                   ),
-                  const SizedBox(height: 12),
-                  FilledButton.tonal(
-                    style: FilledButton.styleFrom(
-                      minimumSize: const Size.fromHeight(54),
-                    ),
-                    onPressed: _ocupado
-                        ? null
-                        : () => Navigator.of(context).pop(),
-                    child: const Text('Voltar à lista'),
-                  ),
                 ],
               ),
             ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _OpcaoMetodo extends StatelessWidget {
+  const _OpcaoMetodo({
+    required this.metodo,
+    required this.ativo,
+    required this.habilitado,
+    required this.aoTocar,
+  });
+
+  final MetodoVisitante metodo;
+  final bool ativo;
+  final bool habilitado;
+  final VoidCallback aoTocar;
+
+  static const Color _azul = Color(0xFF0B4F8A);
+
+  @override
+  Widget build(BuildContext context) {
+    final cor = ativo ? _azul : const Color(0xFF6B7280);
+    return Semantics(
+      button: true,
+      selected: ativo,
+      label: metodo.rotulo,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: habilitado ? aoTocar : null,
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 6),
+          decoration: BoxDecoration(
+            color: ativo ? _azul.withValues(alpha: 0.08) : Colors.white,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: ativo ? _azul : const Color(0xFFD6DEE8),
+              width: ativo ? 1.5 : 1,
+            ),
+          ),
+          child: Column(
+            children: [
+              Icon(metodo.icone, color: cor, size: 26),
+              const SizedBox(height: 6),
+              Text(
+                metodo.rotulo,
+                textAlign: TextAlign.center,
+                style: GoogleFonts.inter(
+                  fontSize: 12,
+                  fontWeight: ativo ? FontWeight.w700 : FontWeight.w500,
+                  color: ativo ? _azul : const Color(0xFF1F2937),
+                ),
+              ),
+            ],
           ),
         ),
       ),

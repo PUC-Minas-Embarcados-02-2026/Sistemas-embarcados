@@ -39,7 +39,8 @@ class TelaAutorizacaoNfc extends StatelessWidget {
                         ),
                         const SizedBox(height: 22),
                         const Text(
-                          'Com seu cadastro ativo, toque na credencial e aproxime o celular do leitor.',
+                          'Com seu cadastro ativo, toque no cartão de acesso '
+                          'da sua carteira e aproxime o celular do leitor.',
                           style: TextStyle(
                             height: 1.5,
                             fontSize: 15,

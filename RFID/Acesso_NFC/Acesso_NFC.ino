@@ -18,12 +18,12 @@ constexpr unsigned long TEMPO_EXIBICAO = 500;
 
 constexpr int SS_PIN = 21;
 constexpr int RST_PIN = 22;
-const byte uidCadastrado[] = {0xB7, 0x9F, 0x14, 0x15};
 
 MFRC522 rfid(SS_PIN, RST_PIN);
 LeitorNfc leitorNfc(rfid);
 
-bool validarPasse(const byte (&passe)[LeitorNfc::TAMANHO_PASSE]);
+String codificarHex(const byte* dados, size_t tamanho);
+bool validarCredencial(const char* tipo, const String& identificador);
 
 void setup() {
   Serial.begin(115200);
@@ -58,11 +58,13 @@ void loop() {
     rfid.PCD_AntennaOff();
     delay(10);
     rfid.PCD_AntennaOn();
-    acessoLiberado = recebeuPasse && validarPasse(passe);
+    acessoLiberado = recebeuPasse &&
+                    validarCredencial("NFC", codificarHex(passe, sizeof(passe)));
   } else {
-    acessoLiberado = rfid.uid.size == sizeof(uidCadastrado) &&
-                    memcmp(rfid.uid.uidByte, uidCadastrado, sizeof(uidCadastrado)) == 0;
+    // A marca de tempo diferencia leituras consecutivas do mesmo cartão.
+    const String pedido = codificarHex(rfid.uid.uidByte, rfid.uid.size) + " " + String(millis());
     rfid.PICC_HaltA();
+    acessoLiberado = validarCredencial("RFID", pedido);
   }
   rfid.PCD_StopCrypto1();
 
@@ -78,14 +80,18 @@ void loop() {
   mostrarTelaPadrao();
 }
 
-bool validarPasse(const byte (&passe)[LeitorNfc::TAMANHO_PASSE]) {
-  char codigo[2 * LeitorNfc::TAMANHO_PASSE + 1];
-  for (size_t i = 0; i < sizeof(passe); ++i) {
-    snprintf(codigo + 2 * i, 3, "%02x", static_cast<unsigned int>(passe[i]));
+String codificarHex(const byte* dados, size_t tamanho) {
+  char codigo[2 * LeitorNfc::TAMANHO_PASSE + 1] = {};
+  for (size_t i = 0; i < tamanho; ++i) {
+    snprintf(codigo + 2 * i, 3, "%02x", static_cast<unsigned int>(dados[i]));
   }
-  Serial.printf("NFC VALIDAR %s\n", codigo);
-  const String aceito = String("NFC OK ") + codigo;
-  const String negado = String("NFC NEGADO ") + codigo;
+  return codigo;
+}
+
+bool validarCredencial(const char* tipo, const String& identificador) {
+  Serial.printf("%s VALIDAR %s\n", tipo, identificador.c_str());
+  const String aceito = String(tipo) + " OK " + identificador;
+  const String negado = String(tipo) + " NEGADO " + identificador;
   const unsigned long inicio = millis();
   while (millis() - inicio < 8000) {
     if (Serial.available()) {
@@ -96,7 +102,7 @@ bool validarPasse(const byte (&passe)[LeitorNfc::TAMANHO_PASSE]) {
     }
     delay(5);
   }
-  Serial.println("NFC: validador serial indisponivel");
+  Serial.printf("%s: validador serial indisponivel\n", tipo);
   return false;
 }
 

@@ -1,4 +1,4 @@
-"""Valida os passes NFC recebidos pelo ESP32 conectado por USB."""
+"""Valida os passes NFC e os cartões RFID recebidos pelo ESP32 por USB."""
 
 import argparse
 import os
@@ -74,7 +74,7 @@ def consumir_passe(transacao, banco, codigo):
     return True
 
 
-def atender_serial(conexao, banco):
+def atender_serial(conexao, banco, buscar_cartao):
     buffer = b""
     while True:
         parte = conexao.read_until(size=128)
@@ -86,22 +86,35 @@ def atender_serial(conexao, banco):
         buffer = b""
         if not linha:
             continue
-        pedido = re.fullmatch(rb"NFC VALIDAR ([0-9a-f]{32})", linha)
-        if pedido is None:
-            if not linha.startswith(b"NFC VALIDAR"):
+        pedido_nfc = re.fullmatch(rb"NFC VALIDAR ([0-9a-f]{32})", linha)
+        pedido_rfid = re.fullmatch(rb"RFID VALIDAR ([0-9a-f]+) ([0-9]{1,10})", linha)
+        if pedido_nfc:
+            tipo, codigo, identificador = b"NFC", pedido_nfc[1], pedido_nfc[1]
+        elif pedido_rfid and len(pedido_rfid[1]) in (8, 14, 20):
+            tipo, codigo = b"RFID", pedido_rfid[1]
+            identificador = codigo + b" " + pedido_rfid[2]
+        else:
+            if not linha.startswith((b"NFC VALIDAR", b"RFID VALIDAR")):
                 print(linha.decode("utf-8", errors="replace"), flush=True)
             continue
 
-        codigo = pedido[1]
+        rotulo = tipo.decode("ascii")
         try:
-            autorizado = consumir_passe(banco.transaction(max_attempts=2), banco, codigo.decode("ascii"))
+            valor = codigo.decode("ascii")
+            if pedido_nfc:
+                autorizado = consumir_passe(banco.transaction(max_attempts=2), banco, valor)
+            else:
+                autorizado = buscar_cartao(valor, timeout=3, retry=None) is not None
         except (GoogleAPIError, ValueError) as erro:
-            print(f"NFC: falha na validacao pelo Firebase ({type(erro).__name__})", flush=True)
+            print(f"{rotulo}: falha na validacao pelo Firebase ({type(erro).__name__})", flush=True)
             autorizado = False
 
         status = b"OK" if autorizado else b"NEGADO"
-        conexao.write(b"NFC " + status + b" " + codigo + b"\n")
-        print("NFC: passe autorizado." if autorizado else "NFC: passe recusado.", flush=True)
+        conexao.write(tipo + b" " + status + b" " + identificador + b"\n")
+        if pedido_nfc:
+            print("NFC: passe autorizado." if autorizado else "NFC: passe recusado.", flush=True)
+        else:
+            print("RFID: cartao autorizado." if autorizado else "RFID: cartao recusado.", flush=True)
 
 
 def main():
@@ -113,6 +126,7 @@ def main():
     try:
         with certificados_do_sistema():
             from firebase_config import db
+            from rfid_service import buscar_usuario_por_rfid
 
             ultima_falha = None
             while True:
@@ -122,7 +136,7 @@ def main():
                     ) as conexao:
                         ultima_falha = None
                         print(f"Validador NFC ativo em {args.porta}.", flush=True)
-                        atender_serial(conexao, db)
+                        atender_serial(conexao, db, buscar_usuario_por_rfid)
                 except serial.SerialException as erro:
                     mensagem = str(erro)
                     if mensagem != ultima_falha:

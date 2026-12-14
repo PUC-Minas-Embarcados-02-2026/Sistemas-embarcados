@@ -1,5 +1,7 @@
 from datetime import datetime, timezone
 
+from google.api_core.gapic_v1.method import DEFAULT
+
 from firebase_config import db
 
 
@@ -16,10 +18,10 @@ def visitante_valido(dados, agora=None):
     )
 
 
-def buscar_visitante_por_cartao(uid):
+def buscar_visitante_por_cartao(uid, *, timeout=None, retry=DEFAULT):
     # Um mesmo cartão pode ter sido emprestado a vários visitantes ao longo
     # dos dias: vale o cadastro que ainda está ativo e dentro da validade.
-    resultado = db.collection("visitantes").where("cartaoUid", "==", uid).stream()
+    resultado = db.collection("visitantes").where("cartaoUid", "==", uid).stream(timeout=timeout, retry=retry)
 
     for documento in resultado:
         visitante = documento.to_dict()
@@ -31,7 +33,7 @@ def buscar_visitante_por_cartao(uid):
     return None
 
 
-def buscar_usuario_por_rfid(uid):
+def buscar_usuario_por_rfid(uid, *, timeout=None, retry=DEFAULT):
     # Padroniza o UID
     uid = uid.replace(" ", "").upper()
 
@@ -39,7 +41,7 @@ def buscar_usuario_por_rfid(uid):
         db.collection("usuarios")
         .where("rfid", "==", uid)
         .limit(1)
-        .stream()
+        .stream(timeout=timeout, retry=retry)
     )
 
     for documento in resultado:
@@ -48,4 +50,4 @@ def buscar_usuario_por_rfid(uid):
         return usuario
 
     # Não é de nenhuma pessoa cadastrada: pode ser cartão de visitante.
-    return buscar_visitante_por_cartao(uid)
+    return buscar_visitante_por_cartao(uid, timeout=timeout, retry=retry)

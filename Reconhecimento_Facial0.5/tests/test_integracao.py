@@ -29,10 +29,12 @@ from banco_facial import (
     registrar_decisao_rfid,
 )
 from hardware_pi import (
+    ControladorServo,
     HardwareCatraca,
     LeitorRFIDPi,
     _APDU_LER_PASSE_NFC,
     _APDU_SELECIONAR_NFC,
+    _angulo_para_duty_cycle,
     _calcular_crc_a,
     _ler_passe_isodep,
     _limpar_ascii,
@@ -301,10 +303,71 @@ def test_hardware_catraca_modo_simulado_e_formatacao():
     hw = HardwareCatraca(simular=True)
     assert hw.acionamento_fisico is False
     assert hw.ler_rfid() is None
-    assert 'LCD:SIM' in hw.status_resumo() and 'RFID:SIM' in hw.status_resumo()
+    assert (
+        'Servo:SIM' in hw.status_resumo()
+        and 'LCD:SIM' in hw.status_resumo()
+        and 'RFID:SIM' in hw.status_resumo()
+    )
     hw.liberar_acesso('João', via='facial')
     hw.negar_acesso('Cartao invalido')
     hw.fechar()
+
+
+def test_controlador_servo_rpi_gpio_abre_e_fecha(monkeypatch):
+    assert _angulo_para_duty_cycle(0) == pytest.approx(2.5)
+    assert _angulo_para_duty_cycle(90) == pytest.approx(7.5)
+    assert _angulo_para_duty_cycle(180) == pytest.approx(12.5)
+    assert _angulo_para_duty_cycle(-10) == pytest.approx(2.5)
+    assert _angulo_para_duty_cycle(250) == pytest.approx(12.5)
+
+    eventos = []
+    duties = []
+
+    class PWMFake:
+        def __init__(self, pino, freq):
+            eventos.append(('pwm', pino, freq))
+        def start(self, duty):
+            eventos.append(('start', duty))
+        def ChangeDutyCycle(self, duty):
+            duties.append(duty)
+        def stop(self):
+            eventos.append(('stop',))
+
+    gpio_fake = SimpleNamespace(
+        BCM=11,
+        OUT=0,
+        setwarnings=lambda flag: eventos.append(('warnings', flag)),
+        setmode=lambda mode: eventos.append(('mode', mode)),
+        setup=lambda pino, dir_: eventos.append(('setup', pino, dir_)),
+        PWM=PWMFake,
+        cleanup=lambda pino=None: eventos.append(('cleanup', pino)),
+    )
+    rpi_fake = SimpleNamespace(GPIO=gpio_fake)
+    monkeypatch.setitem(sys.modules, 'RPi', rpi_fake)
+    monkeypatch.setitem(sys.modules, 'RPi.GPIO', gpio_fake)
+    monkeypatch.setattr('hardware_pi.config.SERVO_TEMPO_MOVIMENTO', 0.01)
+
+    servo = ControladorServo(simular=False)
+    assert servo.ativo is True
+    assert ('mode', 11) in eventos
+    assert ('setup', 18, 0) in eventos
+    assert ('pwm', 18, 50) in eventos
+    # Posicionamento inicial fechado (0° -> 2.5%, depois corta pulso -> 0)
+    assert duties[:2] == [pytest.approx(2.5), 0]
+
+    duties.clear()
+    servo.abrir_async(tempo_aberta=0.02)
+    # Aguarda o ciclo assíncrono abrir e fechar
+    import time
+    fim = time.monotonic() + 1.0
+    while len(duties) < 4 and time.monotonic() < fim:
+        time.sleep(0.01)
+    assert duties == [pytest.approx(7.5), 0, pytest.approx(2.5), 0]
+
+    servo.fechar()
+    assert servo.ativo is False
+    assert ('stop',) in eventos
+    assert ('cleanup', 18) in eventos
 
 
 def test_rfid_busca_usuario_visitante_e_registra_decisao():

@@ -2,6 +2,7 @@
 hardware_pi.py
 
 Controle direto dos periféricos na Raspberry Pi 5 (sem Arduino):
+  - Servo motor (catraca): via RPi.GPIO (rpi-lgpio/lgpio no chip RP1 da Pi 5, PWM 50 Hz)
   - Display LCD 16x2 I2C (PCF8574T, endereço 0x27): via RPLCD + smbus2
   - Leitor RFID/NFC MFRC522 (SPI0): via mfrc522 (com rpi-lgpio e pin_mode=GPIO.BCM)
     com suporte a cartões RFID físicos (UID) e celulares Android via NFC HCE (ISO-DEP)
@@ -108,6 +109,95 @@ class ControladorDisplayLCD:
                     pass
                 self._lcd = None
                 self.ativo = False
+
+
+def _angulo_para_duty_cycle(angulo: float) -> float:
+    """Converte ângulo (0°..180°) em duty cycle (%) para PWM 50 Hz (0,5 ms a 2,5 ms)."""
+    limitado = max(0.0, min(180.0, float(angulo)))
+    return 2.5 + (limitado / 180.0) * 10.0
+
+
+class ControladorServo:
+    """Controla o servo motor da catraca via RPi.GPIO (rpi-lgpio) na Raspberry Pi 5."""
+
+    def __init__(self, simular: bool = False):
+        self.simular = simular
+        self.ativo = False
+        self._gpio = None
+        self._pwm = None
+        self._fechado = False
+        self._ocupado = threading.Lock()
+
+        if not simular:
+            try:
+                import RPi.GPIO as GPIO  # type: ignore
+
+                GPIO.setwarnings(False)
+                GPIO.setmode(GPIO.BCM)
+                GPIO.setup(config.GPIO_SERVO, GPIO.OUT)
+                pwm = GPIO.PWM(config.GPIO_SERVO, config.SERVO_FREQUENCIA_HZ)
+                pwm.start(0)
+                self._gpio = GPIO
+                self._pwm = pwm
+                self.ativo = True
+                self._mover(config.SERVO_ANGULO_FECHADO)
+                print(
+                    f"[SERVO] Conectado no GPIO {config.GPIO_SERVO} (BCM / pino físico 12) "
+                    f"via RPi.GPIO ({config.SERVO_FREQUENCIA_HZ} Hz)."
+                )
+            except Exception as erro:
+                print(f"[SERVO] Modo simulado ({type(erro).__name__}: {erro}).")
+
+    def _mover(self, angulo: float):
+        """Posiciona o servo no ângulo desejado e zera o pulso para evitar trepidação."""
+        if not self.ativo or self._pwm is None:
+            return
+        self._pwm.ChangeDutyCycle(_angulo_para_duty_cycle(angulo))
+        time.sleep(config.SERVO_TEMPO_MOVIMENTO)
+        self._pwm.ChangeDutyCycle(0)
+
+    def abrir_async(self, tempo_aberta: float | None = None):
+        """Abre a catraca em thread separada e fecha após alguns segundos sem travar a câmera."""
+        duracao = config.SERVO_TEMPO_ABERTO if tempo_aberta is None else tempo_aberta
+
+        def _ciclo():
+            if self._fechado or not self._ocupado.acquire(blocking=False):
+                return
+            try:
+                if self.ativo and self._pwm is not None:
+                    self._mover(config.SERVO_ANGULO_ABERTO)
+                    time.sleep(max(0.0, duracao))
+                    if not self._fechado:
+                        self._mover(config.SERVO_ANGULO_FECHADO)
+                else:
+                    print(f"[SERVO SIM] Catraca ABERTA ({config.SERVO_ANGULO_ABERTO}°) por {duracao:.1f}s...")
+                    time.sleep(max(0.0, duracao))
+                    if not self._fechado:
+                        print(f"[SERVO SIM] Catraca FECHADA ({config.SERVO_ANGULO_FECHADO}°).")
+            except Exception as erro:
+                print(f"[SERVO ERRO] Falha ao acionar servo: {erro}")
+            finally:
+                self._ocupado.release()
+
+        t = threading.Thread(target=_ciclo, daemon=True)
+        t.start()
+
+    def fechar(self):
+        self._fechado = True
+        if self.ativo and self._pwm is not None:
+            try:
+                self._mover(config.SERVO_ANGULO_FECHADO)
+                self._pwm.stop()
+            except Exception:
+                pass
+            if self._gpio is not None:
+                try:
+                    self._gpio.cleanup(config.GPIO_SERVO)
+                except Exception:
+                    pass
+        self._pwm = None
+        self._gpio = None
+        self.ativo = False
 
 
 # Protocolo ISO-DEP (ISO 14443-4) compatível com CartaoAcessoNfc.kt (Android HCE)
@@ -381,19 +471,21 @@ class LeitorRFIDPi:
 
 
 class HardwareCatraca:
-    """Fachada unificada de Display LCD + RFID/NFC direto na Raspberry Pi 5."""
+    """Fachada unificada de Servo + Display LCD + RFID/NFC direto na Raspberry Pi 5."""
 
     def __init__(self, simular: bool = False):
         self.display = ControladorDisplayLCD(simular=simular)
+        self.servo = ControladorServo(simular=simular)
         self.rfid = LeitorRFIDPi(simular=simular)
 
     @property
     def acionamento_fisico(self) -> bool:
-        return False
+        return self.servo.ativo
 
     def liberar_acesso(self, nome: str, via: str = "facial"):
         print(f"[CATRACA] Acesso liberado para '{nome}' via {via}.")
         self.display.mostrar_boas_vindas(nome)
+        self.servo.abrir_async()
 
     def negar_acesso(self, detalhe: str = "Tente novamente"):
         print(f"[CATRACA] Acesso negado ({detalhe}).")
@@ -407,6 +499,7 @@ class HardwareCatraca:
 
     def status_resumo(self) -> str:
         partes = [
+            f"Servo:{'ON' if self.servo.ativo else 'SIM'}",
             f"LCD:{'ON' if self.display.ativo else 'SIM'}",
             f"RFID:{'ON' if self.rfid.ativo else 'SIM'}",
         ]
@@ -414,4 +507,5 @@ class HardwareCatraca:
 
     def fechar(self):
         self.rfid.fechar()
+        self.servo.fechar()
         self.display.fechar()

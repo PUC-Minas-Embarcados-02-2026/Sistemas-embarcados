@@ -30,6 +30,7 @@ acessórios) e destravamento da catraca (facial + RFID simultâneo).
 
 | Periférico | Interface | Pinos BCM (Físico) |
 |---|---|---|
+| **Servo motor (catraca)** | PWM 50 Hz (`RPi.GPIO`/`rpi-lgpio`) | `Sinal = GPIO 18` (pino 12), `VCC = 5V` (fonte externa recomendada), `GND` (pino 14 — comum com a fonte) |
 | **Display LCD 16x2 (PCF8574T)** | I2C3 (`0x27`) | `VCC = 5V` (pino 4), `SDA = GPIO 22` (pino 15), `SCL = GPIO 23` (pino 16), `GND` (pino 9) |
 | **Leitor RFID MFRC522** | SPI0 | `SDA/CE0 = GPIO 8` (pino 24), `SCK = GPIO 11` (pino 23), `MOSI = GPIO 10` (pino 19), `MISO = GPIO 9` (pino 21), `RST = GPIO 25` (pino 22), `3.3V` (pino 17) e `GND` (pino 20) |
 
